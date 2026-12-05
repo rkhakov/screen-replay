@@ -1,0 +1,502 @@
+//! Engine: wires capture, pacing, encoding, ring buffer, file writing and the
+//! recorder state machine together. All OS access goes through `platform` traits.
+use crate::frame::BgraFrame;
+use crate::h264::EncodedSample;
+use crate::matcher::{match_window, MatchResult};
+use crate::notices::Notice;
+use crate::platform::{
+    CaptureEvent, CaptureSource, CaptureTarget, EncoderParams, FileSink, Notifier, VideoEncoder,
+    WindowSystem,
+};
+use crate::recorder::{Input, NoticeKind, Output, RecState, Recorder};
+use crate::settings::{PresetTarget, Settings};
+use std::collections::VecDeque;
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+mod file;
+mod pipeline;
+
+use file::FileSlot;
+use pipeline::Pipeline;
+
+/// Cadence of the window liveness / minimized checks.
+const POLL_INTERVAL: Duration = Duration::from_millis(250);
+
+#[derive(Debug)]
+pub enum Command {
+    Start,
+    Stop,
+    NextPreset,
+    SettingsChanged(Settings),
+    WindowsChanged,
+    Capture(CaptureEvent),
+    Shutdown,
+}
+
+pub type CaptureFactory = Box<dyn Fn() -> Box<dyn CaptureSource> + Send>;
+pub type EncoderFactory =
+    Box<dyn Fn(&EncoderParams) -> anyhow::Result<Box<dyn VideoEncoder>> + Send>;
+
+pub struct EngineDeps {
+    pub capture: CaptureFactory,
+    pub encoder: EncoderFactory,
+    pub windows: Arc<dyn WindowSystem>,
+    pub notifier: Arc<dyn Notifier>,
+    pub files: Box<dyn FileSink + Send>,
+    pub now_local: Box<dyn Fn() -> chrono::NaiveDateTime + Send>,
+    /// Called on every [`RecState`] change (tray).
+    pub on_state: Box<dyn Fn(RecState) + Send>,
+    /// Called when the engine itself changed the settings (active preset), to persist them.
+    pub on_settings: Box<dyn Fn(&Settings) + Send>,
+}
+
+#[derive(Default)]
+struct WindowPoll {
+    last: Option<Duration>,
+    minimized: bool,
+}
+
+pub struct Engine {
+    deps: EngineDeps,
+    settings: Settings,
+    tx: Sender<Command>,
+    recorder: Recorder,
+    target: Option<CaptureTarget>,
+    pipeline: Option<Pipeline>,
+    file: FileSlot,
+    poll: WindowPoll,
+    now: Duration,
+    reported_state: RecState,
+    queue: VecDeque<Input>,
+    feeding: bool,
+}
+
+fn secs(s: u32) -> Duration {
+    Duration::from_secs(s as u64)
+}
+
+fn recorder_for(s: &Settings) -> Recorder {
+    Recorder::new(secs(s.pre_roll_secs), secs(s.post_roll_secs))
+}
+
+impl Engine {
+    /// Creates the engine and activates the active preset. `tx` is the engine's
+    /// own command channel; capture callbacks send `Command::Capture` through it.
+    pub fn new(deps: EngineDeps, settings: Settings, tx: Sender<Command>) -> Self {
+        let recorder = recorder_for(&settings);
+        let state = recorder.state();
+        (deps.on_state)(state);
+        let mut e = Engine {
+            deps,
+            settings,
+            tx,
+            recorder,
+            target: None,
+            pipeline: None,
+            file: FileSlot::Idle,
+            poll: WindowPoll::default(),
+            now: Duration::ZERO,
+            reported_state: state,
+            queue: VecDeque::new(),
+            feeding: false,
+        };
+        e.activate();
+        e
+    }
+
+    pub fn state(&self) -> RecState {
+        self.recorder.state()
+    }
+
+    pub fn handle(&mut self, c: Command, now: Duration) {
+        self.now = now;
+        match c {
+            Command::Start => {
+                if self.settings.active().is_none() {
+                    self.notify(Notice::NoPresets);
+                } else {
+                    self.feed(Input::StartPressed {
+                        now: self.pts_now(),
+                    });
+                }
+            }
+            Command::Stop => self.feed(Input::StopPressed {
+                now: self.pts_now(),
+            }),
+            Command::NextPreset => {
+                if self.settings.presets.is_empty() {
+                    self.notify(Notice::NoPresets);
+                } else {
+                    self.feed(Input::NextPresetPressed);
+                }
+            }
+            Command::SettingsChanged(s) => self.apply_settings(s),
+            Command::WindowsChanged => self.windows_changed(),
+            Command::Capture(CaptureEvent::Frame(f)) => self.on_frame(f),
+            Command::Capture(CaptureEvent::Closed) => {
+                if self.pipeline.is_some() {
+                    self.lose_target();
+                }
+            }
+            Command::Shutdown => self.shutdown(),
+        }
+    }
+
+    pub fn tick(&mut self, now: Duration) {
+        self.now = now;
+        self.poll_window();
+        let Some(p) = self.pipeline.as_mut() else {
+            return;
+        };
+        match p.tick(now) {
+            Ok(samples) => {
+                for s in samples {
+                    self.on_sample(s);
+                }
+            }
+            Err(e) => self.encoder_failed(e),
+        }
+        self.check_resize();
+    }
+
+    fn pts_now(&self) -> Duration {
+        self.pipeline
+            .as_ref()
+            .map_or(Duration::ZERO, Pipeline::pts_now)
+    }
+
+    fn preset_name(&self) -> String {
+        self.settings
+            .active()
+            .map(|p| p.name.clone())
+            .unwrap_or_default()
+    }
+
+    fn notify(&self, n: Notice) {
+        self.deps.notifier.notify(&n);
+    }
+
+    /// Feeds the recorder and applies its outputs. Inputs raised while applying
+    /// outputs are queued and handled after the current batch.
+    fn feed(&mut self, i: Input) {
+        self.queue.push_back(i);
+        if self.feeding {
+            return;
+        }
+        self.feeding = true;
+        while let Some(i) = self.queue.pop_front() {
+            for o in self.recorder.handle(i) {
+                self.apply(o);
+            }
+        }
+        self.feeding = false;
+        self.report_state();
+    }
+
+    fn report_state(&mut self) {
+        let s = self.recorder.state();
+        if s != self.reported_state {
+            self.reported_state = s;
+            (self.deps.on_state)(s);
+        }
+    }
+
+    fn apply(&mut self, o: Output) {
+        match o {
+            Output::StartPipeline => self.start_pipeline(),
+            Output::StopPipeline => self.stop_pipeline(),
+            Output::RestartPipeline => {
+                self.stop_pipeline();
+                self.start_pipeline();
+            }
+            Output::BeginFile => {
+                self.file = FileSlot::Wanted {
+                    preset: self.preset_name(),
+                    started: (self.deps.now_local)(),
+                };
+                if let Some(p) = self.pipeline.as_mut() {
+                    p.request_keyframe();
+                }
+            }
+            Output::EndFile => match self.file.end() {
+                Some(Ok(path)) => self.notify(Notice::Saved(path)),
+                Some(Err(e)) => self.notify(Notice::SaveFailed(e.to_string())),
+                None => {}
+            },
+            Output::RetrySearch => self.retry_search(),
+            Output::SwitchToNextPreset => self.switch_preset(),
+            Output::Notify(k) => {
+                let n = match k {
+                    NoticeKind::PresetFound => Notice::PresetFound(self.preset_name()),
+                    NoticeKind::SwitchBlocked => Notice::SwitchBlocked,
+                    NoticeKind::Minimized => Notice::Minimized,
+                    NoticeKind::WindowClosed => Notice::WindowClosed(self.preset_name()),
+                    NoticeKind::ResizeRestart => Notice::ResizeRestart,
+                };
+                self.notify(n);
+            }
+        }
+    }
+
+    fn start_pipeline(&mut self) {
+        if self.pipeline.is_some() {
+            return;
+        }
+        let Some(target) = self.target.as_ref() else {
+            return;
+        };
+        match Pipeline::start(&self.deps.capture, target, &self.settings, &self.tx) {
+            Ok(p) => self.pipeline = Some(p),
+            Err(e) => {
+                eprintln!("sr-core: capture start failed: {e:#}");
+                self.lose_target();
+            }
+        }
+    }
+
+    fn stop_pipeline(&mut self) {
+        if let Some(p) = self.pipeline.take() {
+            p.stop();
+        }
+    }
+
+    /// Finds the capture target of the active preset, or the notice explaining why not.
+    fn search(&self) -> Result<CaptureTarget, Notice> {
+        let preset = self.settings.active().ok_or(Notice::NoPresets)?;
+        let monitor = |device: &str, w: u32, h: u32| {
+            self.deps
+                .windows
+                .monitors()
+                .iter()
+                .any(|m| m.device_name == device && m.width == w && m.height == h)
+        };
+        match &preset.target {
+            PresetTarget::Window {
+                exe_name,
+                title_contains,
+            } => {
+                let windows = self.deps.windows.list_windows();
+                match match_window(exe_name, title_contains, &windows) {
+                    MatchResult::Unique(id) => Ok(CaptureTarget::Window(id)),
+                    _ => Err(Notice::PresetNotFound(preset.name.clone())),
+                }
+            }
+            PresetTarget::Monitor {
+                device_name,
+                width,
+                height,
+            } => {
+                if monitor(device_name, *width, *height) {
+                    Ok(CaptureTarget::Monitor {
+                        device_name: device_name.clone(),
+                    })
+                } else {
+                    Err(Notice::MonitorChanged(preset.name.clone()))
+                }
+            }
+            PresetTarget::Region {
+                device_name,
+                monitor_width,
+                monitor_height,
+                rect,
+            } => {
+                if monitor(device_name, *monitor_width, *monitor_height) {
+                    Ok(CaptureTarget::Region {
+                        device_name: device_name.clone(),
+                        rect: *rect,
+                    })
+                } else {
+                    Err(Notice::MonitorChanged(preset.name.clone()))
+                }
+            }
+        }
+    }
+
+    fn bind(&mut self, t: CaptureTarget) {
+        self.target = Some(t);
+        self.poll = WindowPoll::default();
+        self.feed(Input::TargetFound);
+    }
+
+    /// Binds the active preset. A missing preset is silent here (reported on Start).
+    fn activate(&mut self) {
+        self.target = None;
+        match self.search() {
+            Ok(t) => self.bind(t),
+            Err(Notice::NoPresets) => {}
+            Err(n) => self.notify(n),
+        }
+    }
+
+    fn retry_search(&mut self) {
+        match self.search() {
+            Ok(t) => {
+                self.bind(t);
+                self.feed(Input::StartPressed {
+                    now: self.pts_now(),
+                });
+            }
+            Err(n) => self.notify(n),
+        }
+    }
+
+    fn windows_changed(&mut self) {
+        let is_window = matches!(
+            self.settings.active().map(|p| &p.target),
+            Some(PresetTarget::Window { .. })
+        );
+        if self.state() == RecState::NoTarget && is_window {
+            if let Ok(t) = self.search() {
+                self.bind(t);
+            }
+        }
+    }
+
+    fn lose_target(&mut self) {
+        self.target = None;
+        self.feed(Input::TargetLost);
+    }
+
+    fn switch_preset(&mut self) {
+        let Some(id) = self.settings.next_preset_id() else {
+            return;
+        };
+        self.settings.active_preset = Some(id);
+        (self.deps.on_settings)(&self.settings);
+        self.notify(Notice::PresetSwitched(self.preset_name()));
+        self.activate();
+    }
+
+    /// Only allowed outside recording (the UI blocks it); ignored otherwise.
+    fn apply_settings(&mut self, s: Settings) {
+        if matches!(self.state(), RecState::Recording | RecState::Tail { .. }) {
+            eprintln!("sr-core: settings change during recording ignored");
+            return;
+        }
+        self.stop_pipeline();
+        self.file = FileSlot::Idle;
+        self.recorder = recorder_for(&s);
+        self.settings = s;
+        self.report_state();
+        self.activate();
+    }
+
+    fn on_frame(&mut self, f: BgraFrame) {
+        let Some(p) = self.pipeline.as_mut() else {
+            return; // stale frame from a stopped capture
+        };
+        if let Err(e) = p.on_frame(f, self.now, &self.deps.encoder) {
+            self.encoder_failed(e);
+        }
+        self.check_resize();
+    }
+
+    fn check_resize(&mut self) {
+        let now = self.now;
+        if self
+            .pipeline
+            .as_mut()
+            .is_some_and(|p| p.resize_settled(now))
+        {
+            self.feed(Input::ResizeSettled);
+        }
+    }
+
+    fn on_sample(&mut self, s: EncodedSample) {
+        let Some(p) = self.pipeline.as_ref() else {
+            return;
+        };
+        if self.file.is_active() {
+            let dir = &self.settings.output_dir;
+            if let Err(e) = self.file.write(&s, p, self.deps.files.as_ref(), dir) {
+                self.file_failed(e.to_string());
+            }
+        }
+        if let Some(p) = self.pipeline.as_mut() {
+            p.ring.push(s.clone());
+        }
+        self.feed(Input::SampleWritten { pts: s.pts });
+    }
+
+    fn file_failed(&mut self, err: String) {
+        self.file = FileSlot::Idle;
+        self.notify(Notice::SaveFailed(err));
+        self.feed(Input::FileFailed);
+    }
+
+    /// Encoder creation/encoding failed: start a fresh stream with the next
+    /// frame; a recording in progress is reported as failed.
+    fn encoder_failed(&mut self, e: anyhow::Error) {
+        eprintln!("sr-core: encoder failed: {e:#}");
+        if let Some(p) = self.pipeline.as_mut() {
+            p.reset_stream();
+        }
+        if self.file.is_active() {
+            self.file_failed(e.to_string());
+        }
+    }
+
+    /// Liveness and minimized checks for window targets, every [`POLL_INTERVAL`].
+    fn poll_window(&mut self) {
+        let Some(CaptureTarget::Window(id)) = self.target else {
+            return;
+        };
+        if self
+            .poll
+            .last
+            .is_some_and(|last| self.now.saturating_sub(last) < POLL_INTERVAL)
+        {
+            return;
+        }
+        self.poll.last = Some(self.now);
+        if !self.deps.windows.is_alive(id) {
+            self.lose_target();
+            return;
+        }
+        let minimized = self.deps.windows.is_minimized(id);
+        let became_minimized = minimized && !self.poll.minimized;
+        self.poll.minimized = minimized;
+        if became_minimized {
+            self.feed(Input::Minimized(true));
+        }
+    }
+
+    /// Saves a file in progress and stops capturing.
+    fn shutdown(&mut self) {
+        if self.file.is_active() {
+            self.apply(Output::EndFile);
+        }
+        self.stop_pipeline();
+    }
+}
+
+/// Runs the engine on its own thread: `recv_timeout(1/fps)` → `handle`, then
+/// `tick` with an `Instant`-based clock. Stops after `Command::Shutdown`.
+pub fn spawn_engine(deps: EngineDeps, settings: Settings) -> (Sender<Command>, JoinHandle<()>) {
+    let (tx, rx) = channel();
+    let engine_tx = tx.clone();
+    let handle = std::thread::Builder::new()
+        .name("sr-engine".into())
+        .spawn(move || {
+            let origin = Instant::now();
+            let mut engine = Engine::new(deps, settings, engine_tx);
+            loop {
+                let period = Duration::from_secs(1) / engine.settings.fps.max(1);
+                match rx.recv_timeout(period) {
+                    Ok(Command::Shutdown) => {
+                        engine.handle(Command::Shutdown, origin.elapsed());
+                        break;
+                    }
+                    Ok(c) => engine.handle(c, origin.elapsed()),
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+                engine.tick(origin.elapsed());
+            }
+        })
+        .expect("spawn engine thread");
+    (tx, handle)
+}

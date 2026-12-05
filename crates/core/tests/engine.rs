@@ -1,0 +1,628 @@
+//! Engine scenario tests with fakes (fps 10; time moves via `tick`).
+use sr_core::fakes::{
+    FakeCapture, FakeCaptureState, FakeEncoder, FakeEncoderLog, FakeWindows, MemFiles,
+    RecordingNotifier,
+};
+use sr_core::{
+    summarize, BgraFrame, CaptureEvent, CaptureTarget, Command, Engine, EngineDeps, Fmp4Summary,
+    MonitorInfo, Notice, Preset, PresetTarget, RecState, Rect, Settings, WindowId, WindowInfo,
+};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const STEP: Duration = Duration::from_millis(100);
+
+fn win(id: isize, exe: &str, title: &str) -> WindowInfo {
+    WindowInfo {
+        id: WindowId(id),
+        exe_name: exe.into(),
+        title: title.into(),
+    }
+}
+
+fn window_preset(name: &str) -> Preset {
+    Preset {
+        id: uuid::Uuid::new_v4(),
+        name: name.into(),
+        target: PresetTarget::Window {
+            exe_name: "game.exe".into(),
+            title_contains: "Game".into(),
+        },
+    }
+}
+
+fn settings(pre: u32, post: u32, presets: Vec<Preset>) -> Settings {
+    Settings {
+        pre_roll_secs: pre,
+        post_roll_secs: post,
+        fps: 10,
+        output_dir: PathBuf::from("Z:/sr-engine-test-does-not-exist"),
+        active_preset: presets.first().map(|p| p.id),
+        presets,
+        ..Settings::default()
+    }
+}
+
+struct H {
+    eng: Engine,
+    win: Arc<FakeWindows>,
+    cap: Arc<Mutex<FakeCaptureState>>,
+    enc: Arc<Mutex<FakeEncoderLog>>,
+    notes: Arc<RecordingNotifier>,
+    files: MemFiles,
+    states: Arc<Mutex<Vec<RecState>>>,
+    saved: Arc<Mutex<Vec<Settings>>>,
+    now: Duration,
+    /// Size of the frame sent before every tick; `None` sends nothing.
+    frame: Option<(u32, u32)>,
+    _rx: Receiver<Command>,
+}
+
+impl H {
+    fn new(s: Settings, windows: Vec<WindowInfo>) -> H {
+        Self::with_monitors(s, windows, vec![])
+    }
+
+    fn with_monitors(s: Settings, windows: Vec<WindowInfo>, monitors: Vec<MonitorInfo>) -> H {
+        let win = Arc::new(FakeWindows::new());
+        win.set_windows(windows);
+        win.set_monitors(monitors);
+        let cap = Arc::new(Mutex::new(FakeCaptureState::default()));
+        let enc = Arc::new(Mutex::new(FakeEncoderLog::default()));
+        let notes = Arc::new(RecordingNotifier::new());
+        let files = MemFiles::new();
+        let states = Arc::new(Mutex::new(Vec::new()));
+        let saved = Arc::new(Mutex::new(Vec::new()));
+        let clock = Arc::new(AtomicI64::new(0));
+        let deps = EngineDeps {
+            capture: {
+                let cap = cap.clone();
+                Box::new(move || Box::new(FakeCapture::new(cap.clone())))
+            },
+            encoder: {
+                let enc = enc.clone();
+                Box::new(move |p| Ok(Box::new(FakeEncoder::new(p, enc.clone()))))
+            },
+            windows: win.clone(),
+            notifier: notes.clone(),
+            files: Box::new(files.clone()),
+            now_local: Box::new(move || {
+                let n = clock.fetch_add(1, Ordering::SeqCst);
+                chrono::NaiveDate::from_ymd_opt(2026, 12, 6)
+                    .unwrap()
+                    .and_hms_opt(12, 0, 0)
+                    .unwrap()
+                    + chrono::Duration::seconds(n)
+            }),
+            on_state: {
+                let states = states.clone();
+                Box::new(move |st| states.lock().unwrap().push(st))
+            },
+            on_settings: {
+                let saved = saved.clone();
+                Box::new(move |s| saved.lock().unwrap().push(s.clone()))
+            },
+        };
+        let (tx, rx) = channel();
+        let eng = Engine::new(deps, s, tx);
+        H {
+            eng,
+            win,
+            cap,
+            enc,
+            notes,
+            files,
+            states,
+            saved,
+            now: Duration::ZERO,
+            frame: Some((320, 240)),
+            _rx: rx,
+        }
+    }
+
+    fn cmd(&mut self, c: Command) {
+        self.eng.handle(c, self.now);
+    }
+
+    fn send_frame(&mut self, (w, h): (u32, u32)) {
+        let f = BgraFrame {
+            width: w,
+            height: h,
+            data: vec![90; (w * h * 4) as usize],
+        };
+        self.cmd(Command::Capture(CaptureEvent::Frame(f)));
+    }
+
+    /// Advances time in 100 ms steps, sending a frame (if set) before every tick.
+    fn run(&mut self, secs: f64) {
+        let steps = (secs * 10.0).round() as u32;
+        for _ in 0..steps {
+            self.now += STEP;
+            if let Some(sz) = self.frame {
+                if self.capturing() {
+                    self.send_frame(sz);
+                }
+            }
+            self.eng.tick(self.now);
+        }
+    }
+
+    fn capturing(&self) -> bool {
+        self.cap.lock().unwrap().running
+    }
+
+    fn state(&self) -> RecState {
+        self.eng.state()
+    }
+
+    fn summaries(&self) -> Vec<Fmp4Summary> {
+        self.files
+            .paths()
+            .iter()
+            .map(|p| summarize(&self.files.bytes(p).unwrap()).expect("valid fmp4"))
+            .collect()
+    }
+
+    fn saved_count(&self) -> usize {
+        self.notes
+            .all()
+            .iter()
+            .filter(|n| matches!(n, Notice::Saved(_)))
+            .count()
+    }
+}
+
+fn game_window() -> WindowInfo {
+    win(1, "C:\\Games\\game.exe", "My Game")
+}
+
+#[test]
+fn preroll_included() {
+    let mut h = H::new(
+        settings(5, 2, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    assert_eq!(h.state(), RecState::Ready);
+    h.run(20.0);
+    h.cmd(Command::Start);
+    assert_eq!(h.state(), RecState::Recording);
+    h.run(3.0);
+    h.cmd(Command::Stop);
+    h.run(3.0);
+    assert_eq!(h.state(), RecState::Ready);
+    let paths = h.files.paths();
+    assert_eq!(paths.len(), 1);
+    assert!(paths[0]
+        .to_string_lossy()
+        .contains("Игра_2026-12-06_12-00-"));
+    let s = &h.summaries()[0];
+    let total = s.total_duration.as_secs_f64();
+    assert!((10.0..=11.2).contains(&total), "duration {total}");
+    assert_eq!((s.width, s.height), (320, 240));
+    assert!(h.notes.all().contains(&Notice::Saved(paths[0].clone())));
+    assert!(h.capturing(), "buffer keeps running with N > 0");
+    let st = h.states.lock().unwrap().clone();
+    assert!(st.contains(&RecState::Recording));
+    assert_eq!(st.last(), Some(&RecState::Ready));
+}
+
+#[test]
+fn tail_continues_after_stop() {
+    let mut h = H::new(
+        settings(5, 2, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.run(2.0);
+    h.cmd(Command::Start);
+    h.run(1.0);
+    h.cmd(Command::Stop);
+    h.run(1.5);
+    assert!(matches!(h.state(), RecState::Tail { .. }));
+    assert_eq!(
+        h.saved_count(),
+        0,
+        "file must not be closed before M elapses"
+    );
+    h.run(1.0);
+    assert_eq!(h.state(), RecState::Ready);
+    assert_eq!(h.saved_count(), 1);
+}
+
+#[test]
+fn zero_preroll_no_capture_until_start() {
+    let mut h = H::new(
+        settings(0, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.run(2.0);
+    assert_eq!(h.state(), RecState::Ready);
+    assert!(!h.capturing());
+    assert_eq!(h.cap.lock().unwrap().starts, 0);
+    h.cmd(Command::Start);
+    assert!(h.capturing());
+    h.run(2.0);
+    h.cmd(Command::Stop);
+    h.run(2.0);
+    assert_eq!(h.state(), RecState::Ready);
+    assert!(!h.capturing());
+    assert_eq!(h.saved_count(), 1);
+    let s = &h.summaries()[0];
+    let total = s.total_duration.as_secs_f64();
+    assert!((2.5..=3.2).contains(&total), "duration {total}");
+}
+
+#[test]
+fn zero_preroll_each_file_starts_fresh_stream() {
+    let mut h = H::new(
+        settings(0, 0, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.cmd(Command::Start);
+    h.run(1.5);
+    h.cmd(Command::Stop);
+    h.run(0.5);
+    h.cmd(Command::Start);
+    h.run(0.5);
+    h.cmd(Command::Stop);
+    assert_eq!(h.saved_count(), 2);
+    let s = h.summaries();
+    assert_eq!(s.len(), 2);
+    assert!(s.iter().all(|s| s.sample_count > 0));
+    assert_eq!(
+        h.enc.lock().unwrap().params.len(),
+        2,
+        "new encoder per file"
+    );
+}
+
+#[test]
+fn ambiguous_window_not_bound() {
+    let mut h = H::new(
+        settings(5, 2, vec![window_preset("Игра")]),
+        vec![game_window(), win(2, "game.exe", "Game launcher")],
+    );
+    assert_eq!(h.notes.take(), vec![Notice::PresetNotFound("Игра".into())]);
+    assert_eq!(h.state(), RecState::NoTarget);
+    assert!(!h.capturing());
+    h.cmd(Command::Start);
+    assert_eq!(h.notes.take(), vec![Notice::PresetNotFound("Игра".into())]);
+    h.run(2.0);
+    assert_eq!(h.state(), RecState::NoTarget);
+    assert!(h.files.paths().is_empty());
+}
+
+#[test]
+fn start_retry_binds_when_window_appeared() {
+    let mut h = H::new(settings(5, 1, vec![window_preset("Игра")]), vec![]);
+    h.notes.take();
+    h.win.set_windows(vec![game_window()]);
+    h.cmd(Command::Start);
+    assert_eq!(h.state(), RecState::Recording);
+    assert_eq!(h.notes.take(), vec![Notice::PresetFound("Игра".into())]);
+    h.run(1.0);
+    h.cmd(Command::Stop);
+    h.run(1.5);
+    assert_eq!(h.saved_count(), 1);
+}
+
+#[test]
+fn late_window_binds_via_windows_changed() {
+    let mut h = H::new(settings(5, 1, vec![window_preset("Игра")]), vec![]);
+    assert_eq!(h.notes.take(), vec![Notice::PresetNotFound("Игра".into())]);
+    h.cmd(Command::WindowsChanged);
+    assert!(h.notes.take().is_empty(), "repeat search is silent");
+    h.win.add_window(game_window());
+    h.cmd(Command::WindowsChanged);
+    assert_eq!(h.notes.take(), vec![Notice::PresetFound("Игра".into())]);
+    assert_eq!(h.state(), RecState::Ready);
+    assert!(h.capturing());
+    assert_eq!(
+        h.cap.lock().unwrap().target,
+        Some(CaptureTarget::Window(WindowId(1)))
+    );
+    h.run(4.0);
+    h.cmd(Command::Start);
+    h.cmd(Command::Stop);
+    h.run(1.5);
+    let total = h.summaries()[0].total_duration.as_secs_f64();
+    assert!(total >= 4.0, "buffer was filling: {total}");
+}
+
+#[test]
+fn title_change_after_bind_ignored() {
+    let mut h = H::new(
+        settings(5, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.run(1.0);
+    h.win.set_title(WindowId(1), "Something else");
+    h.cmd(Command::WindowsChanged);
+    h.run(1.0);
+    assert!(h.notes.take().is_empty());
+    assert_eq!(h.state(), RecState::Ready);
+    h.cmd(Command::Start);
+    h.run(1.0);
+    h.cmd(Command::Stop);
+    h.run(1.5);
+    assert_eq!(h.saved_count(), 1);
+}
+
+#[test]
+fn window_closed_during_recording_saves() {
+    let mut h = H::new(
+        settings(5, 2, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.run(2.0);
+    h.cmd(Command::Start);
+    h.run(1.0);
+    h.cmd(Command::Capture(CaptureEvent::Closed));
+    let notes = h.notes.take();
+    let path = h.files.paths()[0].clone();
+    assert!(notes.contains(&Notice::Saved(path)), "{notes:?}");
+    assert!(
+        notes.contains(&Notice::WindowClosed("Игра".into())),
+        "{notes:?}"
+    );
+    assert_eq!(h.state(), RecState::NoTarget);
+    assert!(!h.capturing());
+    assert!(h.summaries()[0].sample_count > 0);
+}
+
+#[test]
+fn dead_window_detected_by_polling() {
+    let mut h = H::new(
+        settings(5, 2, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.run(1.0);
+    h.win.set_alive(WindowId(1), false);
+    h.run(0.5);
+    assert_eq!(h.notes.take(), vec![Notice::WindowClosed("Игра".into())]);
+    assert_eq!(h.state(), RecState::NoTarget);
+}
+
+#[test]
+fn minimized_notified_once_per_transition() {
+    let mut h = H::new(
+        settings(5, 2, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.run(1.0);
+    h.win.set_minimized(WindowId(1), true);
+    h.run(2.0);
+    assert_eq!(h.notes.take(), vec![Notice::Minimized]);
+    h.win.set_minimized(WindowId(1), false);
+    h.run(1.0);
+    h.win.set_minimized(WindowId(1), true);
+    h.run(1.0);
+    assert_eq!(h.notes.take(), vec![Notice::Minimized]);
+}
+
+#[test]
+fn next_preset_blocked_while_recording() {
+    let a = window_preset("A");
+    let mut b = window_preset("B");
+    b.target = PresetTarget::Window {
+        exe_name: "other.exe".into(),
+        title_contains: String::new(),
+    };
+    let s = settings(5, 1, vec![a.clone(), b.clone()]);
+    let mut h = H::new(s, vec![game_window(), win(7, "other.exe", "Other")]);
+    h.notes.take();
+    h.run(1.0);
+    h.cmd(Command::Start);
+    h.cmd(Command::NextPreset);
+    assert_eq!(h.notes.take(), vec![Notice::SwitchBlocked]);
+    assert_eq!(h.state(), RecState::Recording);
+    assert!(h.saved.lock().unwrap().is_empty());
+    h.cmd(Command::Stop);
+    h.run(1.5);
+    h.notes.take();
+    h.cmd(Command::NextPreset);
+    assert_eq!(
+        h.notes.take(),
+        vec![
+            Notice::PresetSwitched("B".into()),
+            Notice::PresetFound("B".into())
+        ]
+    );
+    assert_eq!(h.state(), RecState::Ready);
+    let saved = h.saved.lock().unwrap().clone();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].active_preset, Some(b.id));
+    assert_eq!(
+        h.cap.lock().unwrap().target,
+        Some(CaptureTarget::Window(WindowId(7)))
+    );
+}
+
+#[test]
+fn no_presets_on_start() {
+    let mut h = H::new(settings(5, 1, vec![]), vec![game_window()]);
+    assert!(h.notes.take().is_empty());
+    h.cmd(Command::Start);
+    assert_eq!(h.notes.take(), vec![Notice::NoPresets]);
+    assert_eq!(h.state(), RecState::NoTarget);
+}
+
+#[test]
+fn resize_restarts_buffer_when_ready() {
+    let mut h = H::new(
+        settings(5, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.run(3.0);
+    h.frame = Some((400, 300));
+    h.run(1.5);
+    assert!(h.notes.all().is_empty(), "size not settled yet");
+    h.run(1.0);
+    assert_eq!(h.notes.take(), vec![Notice::ResizeRestart]);
+    h.run(3.0);
+    assert!(h.notes.take().is_empty(), "once per change");
+    h.cmd(Command::Start);
+    h.cmd(Command::Stop);
+    h.run(1.5);
+    let s = &h.summaries()[0];
+    assert_eq!((s.width, s.height), (400, 300));
+    assert!(
+        s.total_duration.as_secs_f64() <= 4.5,
+        "old pre-roll dropped"
+    );
+}
+
+#[test]
+fn resize_during_recording_deferred() {
+    let mut h = H::new(
+        settings(5, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.run(1.0);
+    h.cmd(Command::Start);
+    h.frame = Some((400, 300));
+    h.run(3.0);
+    assert!(h.notes.all().is_empty());
+    h.cmd(Command::Stop);
+    h.run(1.5);
+    let notes = h.notes.take();
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(matches!(notes[0], Notice::Saved(_)));
+    assert_eq!(notes[1], Notice::ResizeRestart);
+    let s = &h.summaries()[0];
+    assert_eq!(
+        (s.width, s.height),
+        (320, 240),
+        "size fixed during recording"
+    );
+}
+
+#[test]
+fn save_failure_reported() {
+    let mut h = H::new(
+        settings(5, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.run(2.0);
+    h.files.set_fail(true);
+    h.cmd(Command::Start);
+    h.run(1.0);
+    let notes = h.notes.take();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(matches!(notes[0], Notice::SaveFailed(_)));
+    assert_eq!(h.state(), RecState::Ready);
+    assert!(h.capturing(), "buffer keeps running");
+    h.files.set_fail(false);
+    h.cmd(Command::Start);
+    h.run(1.0);
+    h.cmd(Command::Stop);
+    h.run(1.5);
+    assert_eq!(h.saved_count(), 1);
+    assert_eq!(h.state(), RecState::Ready);
+    assert!(h.summaries()[0].total_duration.as_secs_f64() >= 3.0);
+}
+
+#[test]
+fn odd_window_size_cropped_not_scaled() {
+    let mut h = H::new(
+        settings(5, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.frame = Some((321, 241));
+    h.run(1.0);
+    let log = h.enc.lock().unwrap();
+    assert_eq!(log.params[0].width, 320);
+    assert_eq!(log.params[0].height, 240);
+    assert!(log.frames.iter().all(|&f| f == (320, 240)));
+}
+
+fn monitor() -> MonitorInfo {
+    MonitorInfo {
+        device_name: "\\\\.\\DISPLAY1".into(),
+        width: 1280,
+        height: 720,
+        x: 0,
+        y: 0,
+    }
+}
+
+#[test]
+fn region_crops() {
+    let rect = Rect {
+        x: 100,
+        y: 50,
+        w: 200,
+        h: 120,
+    };
+    let p = Preset {
+        id: uuid::Uuid::new_v4(),
+        name: "Область".into(),
+        target: PresetTarget::Region {
+            device_name: "\\\\.\\DISPLAY1".into(),
+            monitor_width: 1280,
+            monitor_height: 720,
+            rect,
+        },
+    };
+    let mut h = H::with_monitors(settings(5, 1, vec![p]), vec![], vec![monitor()]);
+    assert_eq!(h.notes.take(), vec![Notice::PresetFound("Область".into())]);
+    assert_eq!(
+        h.cap.lock().unwrap().target,
+        Some(CaptureTarget::Region {
+            device_name: "\\\\.\\DISPLAY1".into(),
+            rect
+        })
+    );
+    h.frame = Some((1280, 720));
+    h.run(1.0);
+    let log = h.enc.lock().unwrap();
+    assert!(!log.frames.is_empty());
+    assert!(
+        log.frames.iter().all(|&f| f == (200, 120)),
+        "{:?}",
+        log.frames
+    );
+}
+
+#[test]
+fn monitor_changed_not_bound() {
+    let p = Preset {
+        id: uuid::Uuid::new_v4(),
+        name: "Экран".into(),
+        target: PresetTarget::Monitor {
+            device_name: "\\\\.\\DISPLAY1".into(),
+            width: 1920,
+            height: 1080,
+        },
+    };
+    let mut h = H::with_monitors(settings(5, 1, vec![p]), vec![], vec![monitor()]);
+    assert_eq!(h.notes.take(), vec![Notice::MonitorChanged("Экран".into())]);
+    h.cmd(Command::Start);
+    assert_eq!(h.notes.take(), vec![Notice::MonitorChanged("Экран".into())]);
+    assert_eq!(h.state(), RecState::NoTarget);
+}
+
+#[test]
+fn settings_changed_rebuilds_pipeline() {
+    let mut h = H::new(
+        settings(5, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.run(1.0);
+    let mut s = settings(0, 1, vec![window_preset("Новая")]);
+    s.fps = 10;
+    h.notes.take();
+    h.cmd(Command::SettingsChanged(s));
+    assert_eq!(h.state(), RecState::Ready);
+    assert!(!h.capturing(), "N=0 now: no capture until Start");
+    assert_eq!(h.notes.take(), vec![Notice::PresetFound("Новая".into())]);
+}

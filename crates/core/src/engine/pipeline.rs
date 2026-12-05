@@ -1,0 +1,178 @@
+//! Capture → crop → letterbox → pacer → encoder, plus the ring buffer and resize tracking.
+use super::{secs, CaptureFactory, Command, EncoderFactory};
+use crate::frame::{crop, letterbox_to_nv12, output_size, BgraFrame};
+use crate::h264::{AvcConfig, EncodedSample};
+use crate::pacer::FramePacer;
+use crate::platform::{CaptureSource, CaptureTarget, EncoderParams, VideoEncoder};
+use crate::ringbuffer::RingBuffer;
+use crate::settings::{default_bitrate, Rect, Settings};
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+
+const KEYFRAME_INTERVAL: Duration = Duration::from_secs(1);
+/// A new source size must persist this long before the buffer is restarted.
+const RESIZE_SETTLE: Duration = Duration::from_secs(2);
+
+/// Encoder + pacer for one fixed output size; created from the first frame after (re)start.
+struct Stream {
+    src: (u32, u32),
+    out: (u32, u32),
+    encoder: Box<dyn VideoEncoder>,
+    pacer: FramePacer,
+}
+
+/// Running capture with everything downstream of it up to the ring buffer.
+pub(super) struct Pipeline {
+    capture: Box<dyn CaptureSource>,
+    region: Option<Rect>,
+    fps: u32,
+    pub(super) ring: RingBuffer,
+    stream: Option<Stream>,
+    /// Source size differing from the fixed one, and since when.
+    resize_pending: Option<((u32, u32), Duration)>,
+    resize_reported: bool,
+}
+
+impl Pipeline {
+    pub(super) fn start(
+        factory: &CaptureFactory,
+        target: &CaptureTarget,
+        settings: &Settings,
+        tx: &Sender<Command>,
+    ) -> anyhow::Result<Pipeline> {
+        let mut capture = factory();
+        let tx = tx.clone();
+        capture.start(
+            target,
+            settings.capture_cursor,
+            Box::new(move |ev| {
+                let _ = tx.send(Command::Capture(ev));
+            }),
+        )?;
+        Ok(Pipeline {
+            capture,
+            region: match target {
+                CaptureTarget::Region { rect, .. } => Some(*rect),
+                _ => None,
+            },
+            fps: settings.fps,
+            ring: RingBuffer::new(secs(settings.pre_roll_secs)),
+            stream: None,
+            resize_pending: None,
+            resize_reported: false,
+        })
+    }
+
+    pub(super) fn stop(mut self) {
+        self.capture.stop();
+    }
+
+    /// Drops the encoder, pacer and buffered samples; the next frame starts a new stream.
+    pub(super) fn reset_stream(&mut self) {
+        self.stream = None;
+        self.ring.clear();
+        self.resize_pending = None;
+        self.resize_reported = false;
+    }
+
+    pub(super) fn on_frame(
+        &mut self,
+        frame: BgraFrame,
+        now: Duration,
+        encoders: &EncoderFactory,
+    ) -> anyhow::Result<()> {
+        let frame = match self.region {
+            Some(rect) => crop(&frame, rect),
+            None => frame,
+        };
+        let src = (frame.width, frame.height);
+        if self.stream.is_none() {
+            let out = output_size(src.0, src.1);
+            let encoder = encoders(&EncoderParams {
+                width: out.0,
+                height: out.1,
+                fps: self.fps,
+                bitrate: default_bitrate(out.0, out.1, self.fps),
+                keyframe_interval: KEYFRAME_INTERVAL,
+            })?;
+            self.stream = Some(Stream {
+                src,
+                out,
+                encoder,
+                pacer: FramePacer::new(self.fps, out.0, out.1),
+            });
+        }
+        let stream = self.stream.as_mut().expect("stream created above");
+        // Crop odd/extra pixels (top-left anchored) so the common case is not resampled.
+        let (cw, ch) = output_size(src.0, src.1);
+        let frame = if src.0 >= cw && src.1 >= ch && src != (cw, ch) {
+            crop(
+                &frame,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    w: cw,
+                    h: ch,
+                },
+            )
+        } else {
+            frame
+        };
+        stream
+            .pacer
+            .push(letterbox_to_nv12(&frame, stream.out.0, stream.out.1));
+        let fixed = stream.src;
+        self.observe_size(src, fixed, now);
+        Ok(())
+    }
+
+    fn observe_size(&mut self, src: (u32, u32), fixed: (u32, u32), now: Duration) {
+        if src == fixed {
+            self.resize_pending = None;
+            self.resize_reported = false;
+        } else if self.resize_pending.map(|(s, _)| s) != Some(src) {
+            self.resize_pending = Some((src, now));
+            self.resize_reported = false;
+        }
+    }
+
+    /// True once per size change, when the new size has persisted [`RESIZE_SETTLE`].
+    pub(super) fn resize_settled(&mut self, now: Duration) -> bool {
+        match self.resize_pending {
+            Some((_, since))
+                if !self.resize_reported && now.saturating_sub(since) >= RESIZE_SETTLE =>
+            {
+                self.resize_reported = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Encodes the paced frame that is due, if any.
+    pub(super) fn tick(&mut self, now: Duration) -> anyhow::Result<Vec<EncodedSample>> {
+        let Some(stream) = self.stream.as_mut() else {
+            return Ok(Vec::new());
+        };
+        match stream.pacer.tick(now) {
+            Some((frame, pts)) => stream.encoder.encode(&frame, pts),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    pub(super) fn pts_now(&self) -> Duration {
+        self.stream
+            .as_ref()
+            .map_or(Duration::ZERO, |s| s.pacer.pts_now())
+    }
+
+    pub(super) fn config(&self) -> Option<AvcConfig> {
+        self.stream.as_ref().and_then(|s| s.encoder.config())
+    }
+
+    pub(super) fn request_keyframe(&mut self) {
+        if let Some(s) = self.stream.as_mut() {
+            s.encoder.request_keyframe();
+        }
+    }
+}

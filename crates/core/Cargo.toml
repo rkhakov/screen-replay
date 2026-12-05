@@ -13,6 +13,9 @@ uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "5"
 thiserror = "1"
+anyhow = "1"
 
 [dev-dependencies]
 tempfile = "3"
+# Enables the `fakes` module for this crate's own tests (`cargo test -p sr-core`).
+sr-core = { path = ".", features = ["fakes"] }
