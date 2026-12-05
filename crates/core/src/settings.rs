@@ -116,17 +116,28 @@ impl Settings {
         Ok(())
     }
 
-    /// Missing or corrupt file gives defaults; a corrupt file is renamed to `<name>.bak`.
+    /// Missing file gives defaults. A file that cannot be parsed (including
+    /// invalid UTF-8) is renamed to `<name>.bak` and defaults are returned.
+    /// Any other read error (sharing violation, access denied, ...) also returns
+    /// defaults, but the file is copied to `<name>.bak` when possible so a later
+    /// `save` cannot silently destroy the user's data.
     pub fn load(path: &Path) -> Settings {
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return Settings::default();
+        let bak = || {
+            let mut b = path.as_os_str().to_owned();
+            b.push(".bak");
+            PathBuf::from(b)
         };
-        match serde_json::from_str(&text) {
-            Ok(s) => s,
+        match std::fs::read(path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(s) => s,
+                Err(_) => {
+                    let _ = std::fs::rename(path, bak());
+                    Settings::default()
+                }
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Settings::default(),
             Err(_) => {
-                let mut bak = path.as_os_str().to_owned();
-                bak.push(".bak");
-                let _ = std::fs::rename(path, PathBuf::from(bak));
+                let _ = std::fs::copy(path, bak());
                 Settings::default()
             }
         }
@@ -236,6 +247,16 @@ mod tests {
         assert!(!dir.path().join("settings.json.bak").exists());
 
         std::fs::write(&path, "{ not json !!").unwrap();
+        assert_eq!(Settings::load(&path), Settings::default());
+        assert!(dir.path().join("settings.json.bak").exists());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn load_non_utf8_file_is_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, [0xFF, 0xFE, 0x00]).unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
         assert!(dir.path().join("settings.json.bak").exists());
         assert!(!path.exists());
