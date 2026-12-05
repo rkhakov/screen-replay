@@ -1,4 +1,5 @@
 // sr-core: platform-independent recorder logic.
+pub mod fmp4;
 pub mod frame;
 pub mod h264;
 pub mod matcher;
@@ -9,6 +10,7 @@ pub mod platform;
 pub mod ringbuffer;
 pub mod settings;
 
+pub use fmp4::{summarize, Fmp4Summary, Fmp4Writer};
 pub use frame::{crop, letterbox_to_nv12, output_size, BgraFrame, Nv12Frame};
 pub use h264::{annexb_to_avcc, AvcConfig, EncodedSample};
 pub use matcher::{match_window, suggest_title_part, MatchResult};
