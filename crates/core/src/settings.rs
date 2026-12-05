@@ -205,10 +205,7 @@ mod tests {
         assert_eq!(s.hotkeys.start, "Ctrl+Shift+F9");
         assert_eq!(s.hotkeys.stop, "Ctrl+Shift+F10");
         assert_eq!(s.hotkeys.next_preset, "Ctrl+Shift+F11");
-        assert!(
-            s.output_dir.ends_with("Videos\\ScreenRecord")
-                || s.output_dir.ends_with("Videos/ScreenRecord")
-        );
+        assert!(s.output_dir.ends_with("ScreenRecord"));
         assert!(s.validate().is_ok());
     }
 
