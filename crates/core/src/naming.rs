@@ -24,7 +24,11 @@ fn sanitize(name: &str) -> String {
 
 /// `<preset>_YYYY-MM-DD_HH-MM-SS.mp4`
 pub fn file_name(preset_name: &str, started: NaiveDateTime) -> String {
-    format!("{}_{}.mp4", sanitize(preset_name), started.format("%Y-%m-%d_%H-%M-%S"))
+    format!(
+        "{}_{}.mp4",
+        sanitize(preset_name),
+        started.format("%Y-%m-%d_%H-%M-%S")
+    )
 }
 
 /// Returns `dir/file_name`, or with `_2`, `_3`, ... before the extension if taken.
@@ -34,7 +38,10 @@ pub fn unique_path(dir: &Path, file_name: &str) -> PathBuf {
         return first;
     }
     let p = Path::new(file_name);
-    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = p
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let ext = p.extension().map(|s| s.to_string_lossy().into_owned());
     let mut n = 2u32;
     loop {
@@ -56,7 +63,10 @@ mod tests {
     use chrono::NaiveDate;
 
     fn dt(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(y, mo, d).unwrap().and_hms_opt(h, mi, s).unwrap()
+        NaiveDate::from_ymd_opt(y, mo, d)
+            .unwrap()
+            .and_hms_opt(h, mi, s)
+            .unwrap()
     }
 
     #[test]

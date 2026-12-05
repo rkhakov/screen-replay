@@ -56,19 +56,34 @@ mod tests {
 
     #[test]
     fn notice_texts() {
-        assert_eq!(Notice::Minimized.text(), "Окно свёрнуто — на записи его не видно");
-        assert_eq!(Notice::Saved("C:/v/a.mp4".into()).text(), "Запись сохранена: a.mp4");
+        assert_eq!(
+            Notice::Minimized.text(),
+            "Окно свёрнуто — на записи его не видно"
+        );
+        assert_eq!(
+            Notice::Saved("C:/v/a.mp4".into()).text(),
+            "Запись сохранена: a.mp4"
+        );
         assert_eq!(
             Notice::PresetNotFound("Браузер".into()).text(),
             "Пресет «Браузер» не нашёл окно — настройте заново"
         );
-        assert_eq!(Notice::PresetFound("X".into()).text(), "Пресет «X» нашёл окно");
-        assert_eq!(Notice::PresetSwitched("X".into()).text(), "Активный пресет: X");
+        assert_eq!(
+            Notice::PresetFound("X".into()).text(),
+            "Пресет «X» нашёл окно"
+        );
+        assert_eq!(
+            Notice::PresetSwitched("X".into()).text(),
+            "Активный пресет: X"
+        );
         assert_eq!(
             Notice::SwitchBlocked.text(),
             "Идёт запись — пресет можно сменить после сохранения"
         );
-        assert_eq!(Notice::WindowClosed("X".into()).text(), "Окно пресета «X» закрыто");
+        assert_eq!(
+            Notice::WindowClosed("X".into()).text(),
+            "Окно пресета «X» закрыто"
+        );
         assert_eq!(
             Notice::ResizeRestart.text(),
             "Размер окна изменился — запас «до» набирается заново"
