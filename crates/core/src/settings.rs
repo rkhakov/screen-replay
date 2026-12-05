@@ -1,0 +1,307 @@
+use serde::{Deserialize, Serialize};
+use std::io;
+use std::path::{Path, PathBuf};
+
+pub type PresetId = uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PresetTarget {
+    Window { exe_name: String, title_contains: String },
+    Monitor { device_name: String, width: u32, height: u32 },
+    Region { device_name: String, monitor_width: u32, monitor_height: u32, rect: Rect },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Preset {
+    pub id: PresetId,
+    pub name: String,
+    pub target: PresetTarget,
+}
+
+/// Strings in the global-shortcut plugin format, e.g. `"Ctrl+Shift+F9"`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hotkeys {
+    pub start: String,
+    pub stop: String,
+    pub next_preset: String,
+}
+
+impl Default for Hotkeys {
+    fn default() -> Self {
+        Self {
+            start: "Ctrl+Shift+F9".into(),
+            stop: "Ctrl+Shift+F10".into(),
+            next_preset: "Ctrl+Shift+F11".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SettingsError {
+    #[error("Запас «до» должен быть от 0 до 300 секунд")]
+    PreRollOutOfRange,
+    #[error("Запас «после» должен быть от 0 до 300 секунд")]
+    PostRollOutOfRange,
+    #[error("Частота кадров должна быть от 1 до 60")]
+    FpsOutOfRange,
+    #[error("Сочетания клавиш должны различаться")]
+    DuplicateHotkeys,
+    #[error("Сочетание клавиш не может быть пустым")]
+    EmptyHotkey,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub pre_roll_secs: u32,
+    pub post_roll_secs: u32,
+    pub fps: u32,
+    pub capture_cursor: bool,
+    pub output_dir: PathBuf,
+    pub hotkeys: Hotkeys,
+    pub autostart: bool,
+    pub presets: Vec<Preset>,
+    pub active_preset: Option<PresetId>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let output_dir = dirs::video_dir()
+            .or_else(|| dirs::home_dir().map(|h| h.join("Videos")))
+            .unwrap_or_else(|| PathBuf::from("Videos"))
+            .join("ScreenRecord");
+        Self {
+            pre_roll_secs: 60,
+            post_roll_secs: 60,
+            fps: 30,
+            capture_cursor: true,
+            output_dir,
+            hotkeys: Hotkeys::default(),
+            autostart: false,
+            presets: Vec::new(),
+            active_preset: None,
+        }
+    }
+}
+
+impl Settings {
+    pub fn validate(&self) -> Result<(), SettingsError> {
+        if self.pre_roll_secs > 300 {
+            return Err(SettingsError::PreRollOutOfRange);
+        }
+        if self.post_roll_secs > 300 {
+            return Err(SettingsError::PostRollOutOfRange);
+        }
+        if !(1..=60).contains(&self.fps) {
+            return Err(SettingsError::FpsOutOfRange);
+        }
+        let h = &self.hotkeys;
+        if [&h.start, &h.stop, &h.next_preset].iter().any(|s| s.trim().is_empty()) {
+            return Err(SettingsError::EmptyHotkey);
+        }
+        let norm = |s: &str| s.trim().to_lowercase();
+        let (a, b, c) = (norm(&h.start), norm(&h.stop), norm(&h.next_preset));
+        if a == b || a == c || b == c {
+            return Err(SettingsError::DuplicateHotkeys);
+        }
+        Ok(())
+    }
+
+    /// Missing or corrupt file gives defaults; a corrupt file is renamed to `<name>.bak`.
+    pub fn load(path: &Path) -> Settings {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Settings::default();
+        };
+        match serde_json::from_str(&text) {
+            Ok(s) => s,
+            Err(_) => {
+                let mut bak = path.as_os_str().to_owned();
+                bak.push(".bak");
+                let _ = std::fs::rename(path, PathBuf::from(bak));
+                Settings::default()
+            }
+        }
+    }
+
+    /// Writes via a temporary file and rename.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let json = serde_json::to_string_pretty(self).map_err(io::Error::other)?;
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let tmp = PathBuf::from(tmp);
+        std::fs::write(&tmp, json)?;
+        std::fs::rename(&tmp, path)
+    }
+
+    pub fn active(&self) -> Option<&Preset> {
+        let id = self.active_preset?;
+        self.presets.iter().find(|p| p.id == id)
+    }
+
+    /// Next preset after the active one, wrapping around.
+    pub fn next_preset_id(&self) -> Option<PresetId> {
+        if self.presets.is_empty() {
+            return None;
+        }
+        let idx = self
+            .active_preset
+            .and_then(|id| self.presets.iter().position(|p| p.id == id));
+        let next = match idx {
+            Some(i) => (i + 1) % self.presets.len(),
+            None => 0,
+        };
+        Some(self.presets[next].id)
+    }
+}
+
+/// `w*h*fps/10` bits per second, clamped to 2..=40 Mbit/s.
+pub fn default_bitrate(w: u32, h: u32, fps: u32) -> u32 {
+    let bits = (w as u64 * h as u64 * fps as u64) / 10;
+    bits.clamp(2_000_000, 40_000_000) as u32
+}
+
+pub fn buffer_memory_estimate_bytes(w: u32, h: u32, fps: u32, secs: u32) -> u64 {
+    default_bitrate(w, h, fps) as u64 / 8 * secs as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn preset(name: &str, target: PresetTarget) -> Preset {
+        Preset { id: PresetId::new_v4(), name: name.into(), target }
+    }
+
+    #[test]
+    fn defaults_match_spec() {
+        let s = Settings::default();
+        assert_eq!(
+            (s.pre_roll_secs, s.post_roll_secs, s.fps, s.capture_cursor, s.autostart),
+            (60, 60, 30, true, false)
+        );
+        assert_eq!(s.hotkeys.start, "Ctrl+Shift+F9");
+        assert_eq!(s.hotkeys.stop, "Ctrl+Shift+F10");
+        assert_eq!(s.hotkeys.next_preset, "Ctrl+Shift+F11");
+        assert!(
+            s.output_dir.ends_with("Videos\\ScreenRecord")
+                || s.output_dir.ends_with("Videos/ScreenRecord")
+        );
+        assert!(s.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_out_of_range() {
+        let ok = Settings { pre_roll_secs: 300, post_roll_secs: 300, fps: 60, ..Default::default() };
+        assert!(ok.validate().is_ok());
+        let zero = Settings { pre_roll_secs: 0, post_roll_secs: 0, fps: 1, ..Default::default() };
+        assert!(zero.validate().is_ok());
+
+        let s = Settings { pre_roll_secs: 301, ..Default::default() };
+        assert_eq!(s.validate(), Err(SettingsError::PreRollOutOfRange));
+        let s = Settings { post_roll_secs: 301, ..Default::default() };
+        assert_eq!(s.validate(), Err(SettingsError::PostRollOutOfRange));
+        let s = Settings { fps: 0, ..Default::default() };
+        assert_eq!(s.validate(), Err(SettingsError::FpsOutOfRange));
+        let s = Settings { fps: 61, ..Default::default() };
+        assert_eq!(s.validate(), Err(SettingsError::FpsOutOfRange));
+
+        let mut s = Settings::default();
+        s.hotkeys.stop = s.hotkeys.start.clone();
+        assert_eq!(s.validate(), Err(SettingsError::DuplicateHotkeys));
+        let mut s = Settings::default();
+        s.hotkeys.next_preset = "ctrl+shift+f10".into();
+        assert_eq!(s.validate(), Err(SettingsError::DuplicateHotkeys));
+        let mut s = Settings::default();
+        s.hotkeys.start = "  ".into();
+        assert_eq!(s.validate(), Err(SettingsError::EmptyHotkey));
+    }
+
+    #[test]
+    fn load_missing_or_corrupt_gives_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert_eq!(Settings::load(&path), Settings::default());
+        assert!(!dir.path().join("settings.json.bak").exists());
+
+        std::fs::write(&path, "{ not json !!").unwrap();
+        assert_eq!(Settings::load(&path), Settings::default());
+        assert!(dir.path().join("settings.json.bak").exists());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn load_partial_file_fills_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, r#"{"fps": 45}"#).unwrap();
+        let s = Settings::load(&path);
+        assert_eq!(s.fps, 45);
+        assert_eq!(s.pre_roll_secs, 60);
+    }
+
+    #[test]
+    fn save_load_roundtrip_all_target_kinds() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub").join("settings.json");
+        let p1 = preset("Окно", PresetTarget::Window { exe_name: "a.exe".into(), title_contains: "Doc".into() });
+        let p2 = preset("Монитор", PresetTarget::Monitor { device_name: "\\\\.\\DISPLAY1".into(), width: 1920, height: 1080 });
+        let p3 = preset(
+            "Область",
+            PresetTarget::Region {
+                device_name: "\\\\.\\DISPLAY2".into(),
+                monitor_width: 2560,
+                monitor_height: 1440,
+                rect: Rect { x: -10, y: 20, w: 640, h: 480 },
+            },
+        );
+        let s = Settings {
+            fps: 24,
+            autostart: true,
+            active_preset: Some(p2.id),
+            presets: vec![p1, p2, p3],
+            ..Default::default()
+        };
+        s.save(&path).unwrap();
+        assert!(!dir.path().join("sub").join("settings.json.tmp").exists());
+        assert_eq!(Settings::load(&path), s);
+    }
+
+    #[test]
+    fn next_preset_cycles() {
+        let t = || PresetTarget::Monitor { device_name: "d".into(), width: 1, height: 1 };
+        let (a, b, c) = (preset("a", t()), preset("b", t()), preset("c", t()));
+        let mut s = Settings::default();
+        assert_eq!(s.next_preset_id(), None);
+        s.presets = vec![a.clone(), b.clone(), c.clone()];
+        s.active_preset = Some(a.id);
+        assert_eq!(s.active().map(|p| p.name.as_str()), Some("a"));
+        assert_eq!(s.next_preset_id(), Some(b.id));
+        s.active_preset = Some(b.id);
+        assert_eq!(s.next_preset_id(), Some(c.id));
+        s.active_preset = Some(c.id);
+        assert_eq!(s.next_preset_id(), Some(a.id));
+        s.active_preset = None;
+        assert_eq!(s.next_preset_id(), Some(a.id));
+        assert!(s.active().is_none());
+    }
+
+    #[test]
+    fn bitrate_clamped() {
+        assert_eq!(default_bitrate(1920, 1080, 30), 6_220_800);
+        assert_eq!(default_bitrate(64, 64, 1), 2_000_000);
+        assert_eq!(default_bitrate(7680, 4320, 60), 40_000_000);
+        assert_eq!(buffer_memory_estimate_bytes(1920, 1080, 30, 60), 6_220_800 / 8 * 60);
+    }
+}
