@@ -451,7 +451,7 @@ fn snapshot_of(content: &SCShareableContent) -> ShareableSnapshot {
 }
 
 /// The live filter for `spec`, and the output size.
-fn make_filter(
+pub(crate) fn make_filter(
     spec: &FilterSpec,
     content: &SCShareableContent,
 ) -> anyhow::Result<(SCContentFilter, u32, u32)> {

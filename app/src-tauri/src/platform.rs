@@ -125,19 +125,18 @@ mod imp {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use anyhow::anyhow;
     use objc2::MainThreadMarker;
     use objc2_app_kit::{
         NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior, NSWindowSharingType,
     };
     use sr_core::i18n::tr;
-    use sr_core::{CaptureSource, MonitorInfo, WindowId};
+    use sr_core::{CaptureSource, MonitorInfo};
     use std::path::{Path, PathBuf};
     use tauri::WebviewWindow;
 
     pub use sr_mac::{
         create_encoder, device_of_window, open_folder, play, primary_work_area, reveal_file,
-        scale_of_device, work_area_of_device, Sound,
+        scale_of_device, watch_windows, window_thumbnail, work_area_of_device, Sound, WatchHandle,
     };
     #[allow(unused_imports)] // used by the permission flow (macOS support, Task 8)
     pub use sr_mac::{open_privacy_settings, request_screen_capture, screen_capture_allowed};
@@ -149,20 +148,6 @@ mod imp {
         Box::new(sr_mac::SckCapture::new(fps))
     }
 
-    /// No window watcher yet, so no handle can exist.
-    pub enum WatchHandle {}
-
-    /// Dropping a handle stops its watcher, as on Windows.
-    impl Drop for WatchHandle {
-        fn drop(&mut self) {
-            match *self {}
-        }
-    }
-
-    pub fn watch_windows(_f: impl Fn() + Send + 'static) -> anyhow::Result<WatchHandle> {
-        Err(anyhow!("not implemented yet"))
-    }
-
     pub fn new_notifier() -> PlatformNotifier {
         sr_mac::MacNotifier::new()
     }
@@ -170,18 +155,6 @@ mod imp {
     /// Paths need no conversion for Finder.
     pub fn explorer_path(p: &Path) -> PathBuf {
         p.to_path_buf()
-    }
-
-    /// Same shape as `sr_win::WindowThumbnail`; no snapshots on macOS yet.
-    #[allow(dead_code)] // built once window thumbnails land
-    pub struct WindowThumbnail {
-        pub image_png: Option<Vec<u8>>,
-        pub icon_png: Option<Vec<u8>>,
-        pub minimized: bool,
-    }
-
-    pub fn window_thumbnail(_id: WindowId) -> Option<WindowThumbnail> {
-        None
     }
 
     /// The display's name, e.g. "Built-in Retina Display".

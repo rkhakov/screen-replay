@@ -3521,6 +3521,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-user-notifications",
  "objc2-video-toolbox",
+ "png",
  "screencapturekit",
  "sr-core",
  "tempfile",
