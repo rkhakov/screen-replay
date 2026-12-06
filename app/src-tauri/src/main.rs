@@ -67,6 +67,9 @@ fn main() {
             indicator::indicator_hide,
         ])
         .setup(|app| {
+            // A menu-bar app: no Dock icon, no app menu.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             setup(app.handle())?;
             Ok(())
         })

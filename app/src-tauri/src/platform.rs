@@ -134,7 +134,7 @@ mod imp {
         NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior, NSWindowSharingType,
     };
     use sr_core::i18n::tr;
-    use sr_core::{CaptureSource, MonitorInfo, Notice, Notifier, WindowId};
+    use sr_core::{CaptureSource, MonitorInfo, WindowId};
     use std::path::{Path, PathBuf};
     use tauri::WebviewWindow;
 
@@ -146,7 +146,7 @@ mod imp {
     pub use sr_mac::{open_privacy_settings, request_screen_capture, screen_capture_allowed};
 
     pub type WindowSystemImpl = sr_mac::MacWindowSystem;
-    pub type PlatformNotifier = LogNotifier;
+    pub type PlatformNotifier = sr_mac::MacNotifier;
 
     pub fn new_capture(fps: u32) -> Box<dyn CaptureSource> {
         Box::new(sr_mac::SckCapture::new(fps))
@@ -166,17 +166,8 @@ mod imp {
         Err(anyhow!("not implemented yet"))
     }
 
-    /// Until notifications land: notices only go to the log.
-    pub struct LogNotifier;
-
-    impl Notifier for LogNotifier {
-        fn notify(&self, n: &Notice) {
-            log::info!("notice: {}", n.text());
-        }
-    }
-
     pub fn new_notifier() -> PlatformNotifier {
-        LogNotifier
+        sr_mac::MacNotifier::new()
     }
 
     /// Paths need no conversion for Finder.

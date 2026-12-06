@@ -9,6 +9,7 @@
 mod capture;
 mod display;
 mod encoder;
+mod notify;
 mod permission;
 mod shell;
 mod sound;
@@ -24,6 +25,7 @@ pub use display::{
     work_area_of_device,
 };
 pub use encoder::{create_encoder, create_software_encoder, VtEncoder};
+pub use notify::MacNotifier;
 pub use permission::{request_screen_capture, screen_capture_allowed};
 pub use shell::{open_folder, open_privacy_settings, reveal_file};
 pub use sound::{play, Sound};
