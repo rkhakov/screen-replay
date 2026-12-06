@@ -1,14 +1,30 @@
 #![cfg(target_os = "macos")]
 //! Integration tests for monitors and the display helpers, against the real
 //! displays of this machine.
-use objc2_core_graphics::{CGDisplayCopyDisplayMode, CGDisplayMode, CGMainDisplayID};
+use objc2_core_graphics::{
+    CGDisplayCopyDisplayMode, CGDisplayMode, CGGetActiveDisplayList, CGMainDisplayID,
+};
 use sr_core::platform::WindowSystem;
 use sr_mac::{
     monitor_label, primary_work_area, ui_language_is_russian, work_area_of_device, MacWindowSystem,
 };
 
+/// False (with a note) when the machine shows no active display, e.g. a
+/// sleeping display or a session without the window server.
+fn has_active_display() -> bool {
+    let mut n = 0u32;
+    unsafe { CGGetActiveDisplayList(0, std::ptr::null_mut(), &mut n) };
+    if n == 0 {
+        eprintln!("skipped: no active display");
+    }
+    n > 0
+}
+
 #[test]
 fn monitors_are_in_pixels() {
+    if !has_active_display() {
+        return;
+    }
     let monitors = MacWindowSystem.monitors();
     assert!(!monitors.is_empty(), "no monitors");
     let main = CGMainDisplayID();

@@ -8,6 +8,12 @@ fn main() {
         monitor_label, primary_work_area, scale_of_device, work_area_of_device, MacWindowSystem,
     };
 
+    let mut displays = 0u32;
+    unsafe { objc2_core_graphics::CGGetActiveDisplayList(0, std::ptr::null_mut(), &mut displays) };
+    if displays == 0 {
+        eprintln!("display_main_thread: skipped, no active display");
+        return;
+    }
     let monitors = MacWindowSystem.monitors();
     assert!(!monitors.is_empty(), "no monitors");
     for m in &monitors {

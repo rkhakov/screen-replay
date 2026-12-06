@@ -176,20 +176,23 @@ fn captures_main_display_frames() {
     assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
 }
 
-/// A window opened by a helper `osascript` (JXA + `NSWindow`): libtest runs
-/// tests off the main thread, where AppKit cannot create windows. The helper
-/// closes the window when `close_flag` exists, then lingers a few seconds so
-/// the close is a window going away, not a process exiting.
+/// A 400x300-point window opened by a helper `osascript` (JXA +
+/// `NSWindow`): libtest runs tests off the main thread, where AppKit cannot
+/// create windows. The helper resizes the window to 600x450 points when the
+/// file `resize` appears in its folder, and closes it when `close` appears,
+/// then lingers a few seconds so the close is a window going away, not a
+/// process exiting.
 struct HelperWindow {
     child: std::process::Child,
-    close_flag: std::path::PathBuf,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 const HELPER_JS: &str = r#"
 ObjC.import('Cocoa');
 function run(argv) {
-  const flag = argv[0];
+  const dir = argv[0];
+  const flag = dir + '/close';
+  const resizeFlag = dir + '/resize';
   const app = $.NSApplication.sharedApplication;
   app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
   const w = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
@@ -200,7 +203,14 @@ function run(argv) {
   const fm = $.NSFileManager.defaultManager;
   const spin = () => $.NSRunLoop.currentRunLoop.runUntilDate(
     $.NSDate.dateWithTimeIntervalSinceNow(0.05));
-  for (let i = 0; i < 600 && !fm.fileExistsAtPath(flag); i++) spin();
+  let resized = false;
+  for (let i = 0; i < 600 && !fm.fileExistsAtPath(flag); i++) {
+    if (!resized && fm.fileExistsAtPath(resizeFlag)) {
+      w.setContentSize($.NSMakeSize(600, 450));
+      resized = true;
+    }
+    spin();
+  }
   w.close;
   for (let i = 0; i < 60; i++) spin();
 }
@@ -209,18 +219,13 @@ function run(argv) {
 impl HelperWindow {
     fn open() -> (Self, WindowId) {
         let dir = tempfile::tempdir().unwrap();
-        let close_flag = dir.path().join("close");
         let child = std::process::Command::new("osascript")
             .args(["-l", "JavaScript", "-e", HELPER_JS])
-            .arg(&close_flag)
+            .arg(dir.path())
             .spawn()
             .expect("osascript");
         let pid = child.id() as i32;
-        let helper = Self {
-            child,
-            close_flag,
-            _dir: dir,
-        };
+        let helper = Self { child, dir };
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let found = MacWindowSystem
@@ -236,7 +241,11 @@ impl HelperWindow {
     }
 
     fn close_window(&self) {
-        std::fs::write(&self.close_flag, b"").unwrap();
+        std::fs::write(self.dir.path().join("close"), b"").unwrap();
+    }
+
+    fn resize_window(&self) {
+        std::fs::write(self.dir.path().join("resize"), b"").unwrap();
     }
 }
 
@@ -276,4 +285,53 @@ fn stream_stop_sends_closed() {
     }
     cap.stop();
     assert_eq!(closed, 1, "Closed exactly once within 2 s");
+}
+
+#[test]
+#[ignore = "needs the Screen Recording permission"]
+fn resized_window_reconfigures_frames() {
+    let (helper, id) = HelperWindow::open();
+    let (tx, rx) = mpsc::channel();
+    let mut cap = SckCapture::new(30);
+    cap.start(
+        &CaptureTarget::Window(id),
+        false,
+        Box::new(move |ev| {
+            let _ = tx.send(ev);
+        }),
+    )
+    .expect("start");
+    let first = match rx.recv_timeout(Duration::from_secs(2)) {
+        Ok(CaptureEvent::Frame(f)) => (f.width, f.height),
+        other => panic!("expected a frame, got {other:?}"),
+    };
+    // The first delivered frame is the window's content size, not its
+    // (slightly larger) shareable frame.
+    let scale = sr_mac::device_of_window(id).map_or(1.0, |d| sr_mac::scale_of_device(&d));
+    assert_eq!(
+        first.0,
+        (400.0 * scale).round() as u32,
+        "first frame {first:?}"
+    );
+    helper.resize_window();
+    // 400 -> 600 points wide: frames become 1.5x as wide (±2 px rounding).
+    let want_width = first.0 * 3 / 2;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut last = first;
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        match rx.recv_timeout(left) {
+            Ok(CaptureEvent::Frame(f)) => {
+                last = (f.width, f.height);
+                if f.width.abs_diff(want_width) <= 2 {
+                    assert!(f.height > first.1, "{last:?} after {first:?}");
+                    cap.stop();
+                    return;
+                }
+            }
+            Ok(CaptureEvent::Closed) => panic!("unexpected Closed"),
+            Err(_) => break,
+        }
+    }
+    cap.stop();
+    panic!("frames stayed {last:?} (first {first:?}), want width {want_width}");
 }

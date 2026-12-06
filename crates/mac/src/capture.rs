@@ -8,6 +8,7 @@
 //! crops. A window is captured desktop-independently at its display's scale.
 use crate::display::{pixel_size, uuid_of};
 use crate::permission::screen_capture_allowed;
+use crate::windows_list::MacWindowSystem;
 use screencapturekit::cm::{CMSampleBufferExt, CMSampleBufferSCExt, CMTime, SCFrameStatus};
 use screencapturekit::cv::CVPixelBufferLockFlags;
 use screencapturekit::error::SCError;
@@ -20,9 +21,13 @@ use screencapturekit::stream::output_type::SCStreamOutputType;
 use screencapturekit::stream::sc_stream::SCStream;
 use screencapturekit::CMSampleBuffer;
 use sr_core::frame::BgraFrame;
-use sr_core::platform::{CaptureEvent, CaptureSource, CaptureTarget, PermissionDenied};
+use sr_core::platform::{
+    CaptureEvent, CaptureSource, CaptureTarget, PermissionDenied, WindowId, WindowSystem,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 type Sink = Box<dyn FnMut(CaptureEvent) + Send>;
@@ -174,9 +179,26 @@ fn to_pixels(points: f64, scale: f64) -> u32 {
 /// ScreenCaptureKit capture source. One stream at a time;
 /// [`CaptureSource::stop`] (also called by `start` and `Drop`) stops it and
 /// returns once no more events can reach the sink.
+///
+/// A window capture also runs a worker thread that follows the window's
+/// size (ScreenCaptureKit's output size is fixed per configuration, so a
+/// resized window is reconfigured to its new pixel size) and watches for
+/// the window going away while no frames come.
 pub struct SckCapture {
     max_fps: u32,
-    running: Option<(SCStream, Arc<Shared>)>,
+    running: Option<Running>,
+}
+
+struct Running {
+    stream: SCStream,
+    shared: Arc<Shared>,
+    worker: Option<Worker>,
+}
+
+struct Worker {
+    /// Dropping it stops the worker.
+    stop: mpsc::Sender<()>,
+    thread: JoinHandle<()>,
 }
 
 impl SckCapture {
@@ -188,12 +210,7 @@ impl SckCapture {
         }
     }
 
-    fn launch(
-        &self,
-        target: &CaptureTarget,
-        cursor: bool,
-        shared: &Arc<Shared>,
-    ) -> anyhow::Result<SCStream> {
+    fn launch(&self, target: &CaptureTarget, cursor: bool, sink: Sink) -> anyhow::Result<Running> {
         let content = SCShareableContent::get().map_err(|e| denied_or("shareable content", e))?;
         let snapshot = snapshot_of(&content);
         if snapshot.displays.is_empty() && !screen_capture_allowed() {
@@ -202,13 +219,23 @@ impl SckCapture {
         let own_pid = std::process::id() as i32;
         let spec = build_filter_spec(target, own_pid, &snapshot)?;
         let (filter, width, height) = make_filter(&spec, &content)?;
-        let config = SCStreamConfiguration::new()
-            .with_width(width)
-            .with_height(height)
-            .with_pixel_format(PixelFormat::BGRA)
-            .with_minimum_frame_interval(&CMTime::new(1, self.max_fps.max(1) as i32))
-            .with_shows_cursor(cursor)
-            .with_queue_depth(3);
+        let window = match spec {
+            FilterSpec::Window { window_id, .. } => Some(window_id),
+            FilterSpec::Display { .. } => None,
+        };
+        let shared = Arc::new(Shared {
+            sink: Mutex::new(Some(sink)),
+            done: AtomicBool::new(false),
+            gate: Mutex::new(FrameGate::new(self.max_fps)),
+            window,
+            size: Mutex::new(SizeState {
+                configured: (width, height),
+                wanted: None,
+                rejected: None,
+            }),
+            last_complete: Mutex::new(Instant::now()),
+        });
+        let config = stream_config(width, height, self.max_fps, cursor);
         let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(shared.clone()))
             .map_err(|e| anyhow::anyhow!("create stream: {e}"))?;
         stream
@@ -217,7 +244,24 @@ impl SckCapture {
         stream
             .start_capture()
             .map_err(|e| denied_or("start capture", e))?;
-        Ok(stream)
+        let worker = match window {
+            Some(id) => {
+                let w = spawn_worker(stream.clone(), shared.clone(), id, self.max_fps, cursor);
+                match w {
+                    Ok(w) => Some(w),
+                    Err(e) => {
+                        let _ = stream.stop_capture();
+                        return Err(anyhow::anyhow!("capture worker: {e}"));
+                    }
+                }
+            }
+            None => None,
+        };
+        Ok(Running {
+            stream,
+            shared,
+            worker,
+        })
     }
 }
 
@@ -229,22 +273,25 @@ impl CaptureSource for SckCapture {
         sink: Box<dyn FnMut(CaptureEvent) + Send>,
     ) -> anyhow::Result<()> {
         self.stop();
-        let shared = Arc::new(Shared {
-            sink: Mutex::new(Some(sink)),
-            done: AtomicBool::new(false),
-            gate: Mutex::new(FrameGate::new(self.max_fps)),
-        });
-        let stream = self.launch(target, cursor, &shared)?;
-        self.running = Some((stream, shared));
+        self.running = Some(self.launch(target, cursor, sink)?);
         Ok(())
     }
 
     fn stop(&mut self) {
-        let Some((stream, shared)) = self.running.take() else {
+        let Some(Running {
+            stream,
+            shared,
+            worker,
+        }) = self.running.take()
+        else {
             return;
         };
         // No `Closed` for a stop we asked for.
         shared.done.store(true, Ordering::Release);
+        if let Some(Worker { stop, thread }) = worker {
+            drop(stop);
+            let _ = thread.join();
+        }
         // Blocks until the stream has stopped; a no-op if the system already
         // stopped it.
         if let Err(e) = stream.stop_capture() {
@@ -260,6 +307,117 @@ impl Drop for SckCapture {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+fn stream_config(width: u32, height: u32, max_fps: u32, cursor: bool) -> SCStreamConfiguration {
+    SCStreamConfiguration::new()
+        .with_width(width)
+        .with_height(height)
+        .with_pixel_format(PixelFormat::BGRA)
+        .with_minimum_frame_interval(&CMTime::new(1, max_fps.max(1) as i32))
+        .with_shows_cursor(cursor)
+        .with_queue_depth(3)
+}
+
+/// How often the worker looks for a new window size and checks the watchdog.
+const WORKER_TICK: Duration = Duration::from_millis(100);
+/// How long without a complete frame before the watchdog asks whether the
+/// window still exists.
+const WATCHDOG_QUIET: Duration = Duration::from_millis(500);
+
+/// The window-capture worker: applies the latest wanted size with
+/// `update_configuration` (which blocks, so never in the frame callback) and
+/// sends `Closed` when frames stopped and the window is gone.
+fn spawn_worker(
+    stream: SCStream,
+    shared: Arc<Shared>,
+    window_id: u32,
+    max_fps: u32,
+    cursor: bool,
+) -> std::io::Result<Worker> {
+    let (stop, stopped) = mpsc::channel::<()>();
+    let thread = std::thread::Builder::new()
+        .name("sck-window".into())
+        .spawn(move || {
+            let alive = || MacWindowSystem.is_alive(WindowId(window_id as isize));
+            let mut last_check = Instant::now();
+            while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(WORKER_TICK) {
+                if shared.done.load(Ordering::Acquire) {
+                    break;
+                }
+                let wanted = lock(&shared.size).wanted.take();
+                if let Some((w, h)) = wanted {
+                    match stream.update_configuration(&stream_config(w, h, max_fps, cursor)) {
+                        Ok(()) => lock(&shared.size).configured = (w, h),
+                        Err(e) => {
+                            log::warn!("resize capture to {w}x{h}: {e}");
+                            lock(&shared.size).rejected = Some((w, h));
+                        }
+                    }
+                }
+                // At most one window query per quiet period.
+                let now = Instant::now();
+                let quiet = now.saturating_duration_since(*lock(&shared.last_complete));
+                if now.saturating_duration_since(last_check) >= WATCHDOG_QUIET {
+                    if window_gone(quiet, alive) {
+                        shared.close();
+                        break;
+                    }
+                    if quiet >= WATCHDOG_QUIET {
+                        last_check = now;
+                    }
+                }
+            }
+        })?;
+    Ok(Worker { stop, thread })
+}
+
+/// Watchdog rule: the window is gone if no complete frame came for
+/// [`WATCHDOG_QUIET`] and it no longer exists (`alive` is only asked then).
+fn window_gone(quiet: Duration, alive: impl FnOnce() -> bool) -> bool {
+    quiet >= WATCHDOG_QUIET && !alive()
+}
+
+/// The window's current size in pixels from a frame's attachments: the
+/// content rect (in output points, after scaling to fit) undone by the
+/// content scale, times the display scale.
+fn window_pixel_size(
+    content: (f64, f64),
+    content_scale: f64,
+    scale_factor: f64,
+) -> Option<(u32, u32)> {
+    if !(content_scale > 0.0 && scale_factor > 0.0) {
+        return None;
+    }
+    let px = |v: f64| (v / content_scale * scale_factor).round();
+    let (w, h) = (px(content.0), px(content.1));
+    (w >= 1.0 && h >= 1.0 && w <= u32::MAX as f64 && h <= u32::MAX as f64)
+        .then_some((w as u32, h as u32))
+}
+
+/// For a window frame of `buffer` size whose window measures `measured`
+/// pixels: the size to reconfigure the stream to (if any), and whether to
+/// deliver the frame. A frame is delivered when it shows the window at its
+/// own size, when the size is unknown, or when that size was `rejected`.
+fn window_frame_plan(
+    measured: Option<(u32, u32)>,
+    buffer: (u32, u32),
+    configured: (u32, u32),
+    rejected: Option<(u32, u32)>,
+) -> (Option<(u32, u32)>, bool) {
+    match measured {
+        Some(m) if Some(m) != rejected => {
+            (resize_to(m, configured), resize_to(m, buffer).is_none())
+        }
+        _ => (None, true),
+    }
+}
+
+/// The size to reconfigure to: `current` if it differs from `configured`
+/// by more than a pixel (rounding) in either dimension.
+fn resize_to(current: (u32, u32), configured: (u32, u32)) -> Option<(u32, u32)> {
+    let off = |a: u32, b: u32| a.abs_diff(b) > 1;
+    (off(current.0, configured.0) || off(current.1, configured.1)).then_some(current)
 }
 
 /// `PermissionDenied` if the process may not record the screen (the usual
@@ -338,6 +496,9 @@ fn make_filter(
                 .into_iter()
                 .filter(|a| excluded_pids.contains(&a.process_id()))
                 .collect();
+            if apps.is_empty() {
+                log::warn!("own app {excluded_pids:?} not shareable; its windows may be captured");
+            }
             let apps: Vec<_> = apps.iter().collect();
             let filter = SCContentFilter::create()
                 .with_display(&display)
@@ -357,6 +518,22 @@ struct Shared {
     /// Set once `Closed` was sent or a stop was asked for; no events follow.
     done: AtomicBool,
     gate: Mutex<FrameGate>,
+    /// The captured window, for a window capture.
+    window: Option<u32>,
+    size: Mutex<SizeState>,
+    /// When the last complete frame arrived (or the capture started).
+    last_complete: Mutex<Instant>,
+}
+
+/// The output size of a window capture.
+struct SizeState {
+    /// What the stream is configured to.
+    configured: (u32, u32),
+    /// The window's newest size, if it differs; the worker applies it.
+    wanted: Option<(u32, u32)>,
+    /// A size `update_configuration` refused; frames of the old size are
+    /// then delivered as they are.
+    rejected: Option<(u32, u32)>,
 }
 
 impl Shared {
@@ -373,6 +550,29 @@ impl Shared {
         }
     }
 
+    /// For a window capture: asks the worker for a reconfiguration when the
+    /// window's size in this frame differs from the configured output size,
+    /// and says whether the frame (of `buffer` size) shows the window at its
+    /// own size and so may be delivered.
+    fn track_window_size(&self, sample: &CMSampleBuffer, buffer: (u32, u32)) -> bool {
+        let measured = match (
+            sample.content_rect(),
+            sample.content_scale(),
+            sample.scale_factor(),
+        ) {
+            (Some(rect), Some(content_scale), Some(scale_factor)) => window_pixel_size(
+                (rect.size.width, rect.size.height),
+                content_scale,
+                scale_factor,
+            ),
+            _ => None,
+        };
+        let mut size = lock(&self.size);
+        let (wanted, deliver) = window_frame_plan(measured, buffer, size.configured, size.rejected);
+        size.wanted = wanted;
+        deliver
+    }
+
     fn on_frame(&self, sample: &CMSampleBuffer) {
         match sample.frame_status() {
             Some(SCFrameStatus::Complete) => {}
@@ -380,18 +580,29 @@ impl Shared {
             Some(SCFrameStatus::Stopped) => return self.close(),
             _ => return,
         }
-        if self.done.load(Ordering::Acquire) || !lock(&self.gate).admit(Instant::now()) {
+        *lock(&self.last_complete) = Instant::now();
+        if self.done.load(Ordering::Acquire) {
             return;
         }
         // A frame that cannot be read is skipped; the engine repeats the last one.
         let Some(pixels) = sample.pixel_buffer() else {
             return;
         };
-        let Ok(guard) = pixels.lock(CVPixelBufferLockFlags::READ_ONLY) else {
+        let (Ok(width), Ok(height)) = (
+            u32::try_from(pixels.width()),
+            u32::try_from(pixels.height()),
+        ) else {
             return;
         };
-        let (Ok(width), Ok(height)) = (u32::try_from(guard.width()), u32::try_from(guard.height()))
-        else {
+        // A window frame scaled into a stale output size is skipped until the
+        // stream is reconfigured to the window's size.
+        if self.window.is_some() && !self.track_window_size(sample, (width, height)) {
+            return;
+        }
+        if !lock(&self.gate).admit(Instant::now()) {
+            return;
+        }
+        let Ok(guard) = pixels.lock(CVPixelBufferLockFlags::READ_ONLY) else {
             return;
         };
         // SAFETY: the read-only lock maps the buffer until `guard` drops, and
@@ -528,6 +739,71 @@ mod tests {
         // Too short, or a pitch narrower than a row: rejected.
         assert_eq!(copy_unpadded(&raw[..19], 2, 2, 12), None);
         assert_eq!(copy_unpadded(&raw, 2, 2, 4), None);
+    }
+
+    #[test]
+    fn window_pixel_size_undoes_fit_scaling() {
+        // A 1000x800-point window on Retina, scaled by 0.5 to fit: the
+        // content rect is 500x400 output points.
+        assert_eq!(
+            window_pixel_size((500.0, 400.0), 0.5, 2.0),
+            Some((2000, 1600))
+        );
+        // Not scaled, non-Retina.
+        assert_eq!(
+            window_pixel_size((640.0, 480.0), 1.0, 1.0),
+            Some((640, 480))
+        );
+        // Missing or degenerate attachments: no size.
+        assert_eq!(window_pixel_size((640.0, 480.0), 0.0, 1.0), None);
+        assert_eq!(window_pixel_size((0.0, 480.0), 1.0, 2.0), None);
+    }
+
+    #[test]
+    fn resize_only_on_a_real_size_change() {
+        assert_eq!(resize_to((1600, 1200), (1600, 1200)), None);
+        // One pixel of rounding is not a resize.
+        assert_eq!(resize_to((1601, 1199), (1600, 1200)), None);
+        assert_eq!(resize_to((2000, 1200), (1600, 1200)), Some((2000, 1200)));
+        assert_eq!(resize_to((1600, 900), (1600, 1200)), Some((1600, 900)));
+    }
+
+    #[test]
+    fn stale_window_frames_wait_for_the_reconfiguration() {
+        let plan = window_frame_plan;
+        // Started at the window frame's size (804), but the content is 800:
+        // reconfigure, and hold frames back so the engine never sees 804.
+        assert_eq!(
+            plan(Some((800, 664)), (804, 664), (804, 664), None),
+            (Some((800, 664)), false)
+        );
+        // Reconfigured; a queued old-size frame is still held back.
+        assert_eq!(
+            plan(Some((800, 664)), (804, 664), (800, 664), None),
+            (None, false)
+        );
+        assert_eq!(
+            plan(Some((800, 664)), (800, 664), (800, 664), None),
+            (None, true)
+        );
+        // Unknown window size, or a size the stream refused: frames flow.
+        assert_eq!(plan(None, (804, 664), (804, 664), None), (None, true));
+        assert_eq!(
+            plan(Some((800, 664)), (804, 664), (804, 664), Some((800, 664))),
+            (None, true)
+        );
+    }
+
+    #[test]
+    fn watchdog_closes_only_a_quiet_dead_window() {
+        let ms = Duration::from_millis;
+        // Frames still coming: the window is not even looked up.
+        assert!(!window_gone(ms(100), || panic!("asked while frames flow")));
+        assert!(!window_gone(ms(499), || false));
+        // Quiet: closed only if the window no longer exists.
+        assert!(!window_gone(ms(500), || true));
+        assert!(window_gone(ms(500), || false));
+        assert!(window_gone(ms(5000), || false));
     }
 
     #[test]
