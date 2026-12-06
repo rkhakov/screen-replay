@@ -132,6 +132,8 @@ pub struct FakeEncoderLog {
     pub keyframe_requests: usize,
     /// While set, `encode` returns no samples (simulates a stalled encoder).
     pub stalled: bool,
+    /// While set, `encode` returns an error.
+    pub fail: bool,
 }
 
 /// One sample per frame; keyframe on the first frame, every `fps` frames and on request.
@@ -158,6 +160,9 @@ impl VideoEncoder for FakeEncoder {
     fn encode(&mut self, f: &Nv12Frame, pts: Duration) -> anyhow::Result<Vec<EncodedSample>> {
         let mut log = self.log.lock().unwrap();
         log.frames.push((f.width, f.height));
+        if log.fail {
+            anyhow::bail!("fake encoder failure");
+        }
         if log.stalled {
             return Ok(Vec::new());
         }

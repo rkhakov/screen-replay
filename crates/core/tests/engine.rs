@@ -148,9 +148,14 @@ impl H {
 
     /// Advances time in 100 ms steps, sending a frame (if set) before every tick.
     fn run(&mut self, secs: f64) {
-        let steps = (secs * 10.0).round() as u32;
+        self.run_steps(secs, STEP);
+    }
+
+    /// Like [`run`](Self::run) with a custom tick step.
+    fn run_steps(&mut self, secs: f64, step: Duration) {
+        let steps = (secs / step.as_secs_f64()).round() as u32;
         for _ in 0..steps {
-            self.now += STEP;
+            self.now += step;
             if let Some(sz) = self.frame {
                 if self.capturing() {
                     self.send_frame(sz);
@@ -755,4 +760,69 @@ fn unchanged_settings_do_not_renotify() {
     h.win.set_windows(vec![win(5, "game.exe", "Game 2")]);
     h.cmd(Command::SettingsChanged(s));
     assert_eq!(h.notes.take(), vec![Notice::PresetFound("Игра".into())]);
+}
+
+#[test]
+fn slow_ticks_keep_real_time_pts() {
+    let mut h = H::new(
+        settings(0, 0, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.cmd(Command::Start);
+    h.run_steps(10.01, Duration::from_millis(130));
+    h.cmd(Command::Stop);
+    let total = h.summaries()[0].total_duration.as_secs_f64();
+    assert!((9.7..=10.3).contains(&total), "duration {total}");
+}
+
+#[test]
+fn encoder_failure_in_ready_recreates_stream() {
+    let mut h = H::new(
+        settings(5, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.run(1.0);
+    h.enc.lock().unwrap().fail = true;
+    h.run(0.1);
+    h.enc.lock().unwrap().fail = false;
+    h.run(3.0);
+    assert!(h.notes.take().is_empty());
+    assert_eq!(h.state(), RecState::Ready);
+    assert!(
+        h.enc.lock().unwrap().params.len() >= 2,
+        "new encoder created"
+    );
+    h.cmd(Command::Start);
+    h.cmd(Command::Stop);
+    h.run(1.5);
+    assert_eq!(h.saved_count(), 1);
+    let total = h.summaries()[0].total_duration.as_secs_f64();
+    assert!(
+        (3.5..=4.5).contains(&total),
+        "buffer restarted after failure: {total}"
+    );
+}
+
+#[test]
+fn encoder_failure_while_recording_saves_file() {
+    let mut h = H::new(
+        settings(5, 2, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.run(2.0);
+    h.cmd(Command::Start);
+    h.run(1.05);
+    h.enc.lock().unwrap().fail = true;
+    h.run(0.1);
+    let notes = h.notes.take();
+    let path = h.files.paths()[0].clone();
+    assert_eq!(notes, vec![Notice::Saved(path)]);
+    assert_eq!(h.state(), RecState::Ready);
+    let s = &h.summaries()[0];
+    assert_eq!(s.sample_count, 31, "pending GOP was written by finish()");
+    h.enc.lock().unwrap().fail = false;
+    h.run(1.0);
+    assert_eq!(h.state(), RecState::Ready);
 }

@@ -62,6 +62,11 @@ impl FramePacer {
         Some((frame.clone(), pts))
     }
 
+    /// Clock time at which the next frame is due (`None` before the first emitted frame).
+    pub fn next_due(&self) -> Option<Duration> {
+        self.next_due
+    }
+
     /// pts of the next frame to be emitted.
     pub fn pts_now(&self) -> Duration {
         let nanos = self.index as u128 * NANOS_PER_SEC / self.fps as u128;

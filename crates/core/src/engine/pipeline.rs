@@ -157,14 +157,26 @@ impl Pipeline {
     }
 
     /// Encodes the paced frame that is due, if any.
-    pub(super) fn tick(&mut self, now: Duration) -> anyhow::Result<Vec<EncodedSample>> {
+    /// Encodes every paced frame that is due by `now` (catch-up is bounded by the
+    /// pacer's lag limit). On an encoder error returns the samples encoded so far
+    /// together with the error.
+    pub(super) fn tick(&mut self, now: Duration) -> (Vec<EncodedSample>, Option<anyhow::Error>) {
+        let mut out = Vec::new();
         let Some(stream) = self.stream.as_mut() else {
-            return Ok(Vec::new());
+            return (out, None);
         };
-        match stream.pacer.tick(now) {
-            Some((frame, pts)) => stream.encoder.encode(&frame, pts),
-            None => Ok(Vec::new()),
+        while let Some((frame, pts)) = stream.pacer.tick(now) {
+            match stream.encoder.encode(&frame, pts) {
+                Ok(samples) => out.extend(samples),
+                Err(e) => return (out, Some(e)),
+            }
         }
+        (out, None)
+    }
+
+    /// Clock time the next paced frame is due, if a stream is running.
+    pub(super) fn next_due(&self) -> Option<Duration> {
+        self.stream.as_ref().and_then(|s| s.pacer.next_due())
     }
 
     pub(super) fn pts_now(&self) -> Duration {

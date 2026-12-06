@@ -177,15 +177,30 @@ impl Engine {
         let Some(p) = self.pipeline.as_mut() else {
             return;
         };
-        match p.tick(now) {
-            Ok(samples) => {
-                for s in samples {
-                    self.on_sample(s);
-                }
+        let generation = p.generation;
+        let (samples, err) = p.tick(now);
+        for s in samples {
+            if self.pipeline.as_ref().map(|p| p.generation) != Some(generation) {
+                return; // pipeline stopped/restarted by this batch (e.g. tail end)
             }
-            Err(e) => self.encoder_failed(e),
+            self.on_sample(s);
+        }
+        if let Some(e) = err {
+            if self.pipeline.as_ref().map(|p| p.generation) == Some(generation) {
+                self.encoder_failed(e);
+            }
         }
         self.check_resize();
+    }
+
+    /// How long the engine thread may wait for commands before the next `tick`:
+    /// until the next paced frame is due, at most one frame period.
+    fn wait_time(&self, now: Duration) -> Duration {
+        let period = Duration::from_secs(1) / self.settings.fps.max(1);
+        match self.pipeline.as_ref().and_then(Pipeline::next_due) {
+            Some(due) => due.saturating_sub(now).min(period),
+            None => period,
+        }
     }
 
     fn pts_now(&self) -> Duration {
@@ -503,7 +518,11 @@ impl Engine {
         if let Some(p) = self.pipeline.as_mut() {
             p.reset_stream();
         }
-        if self.file.is_active() {
+        if self.file.is_open() {
+            // What was written is valid: finish it (Saved), then back to Ready.
+            self.apply(Output::EndFile);
+            self.feed(Input::FileFailed);
+        } else if self.file.is_active() {
             self.file_failed(e.to_string());
         }
     }
@@ -542,7 +561,7 @@ impl Engine {
     }
 }
 
-/// Runs the engine on its own thread: `recv_timeout(1/fps)` → `handle`, then
+/// Runs the engine on its own thread: `recv_timeout(until the next frame is due)` → `handle`, then
 /// `tick` with an `Instant`-based clock. Stops after `Command::Shutdown`.
 pub fn spawn_engine(deps: EngineDeps, settings: Settings) -> (Sender<Command>, JoinHandle<()>) {
     let (tx, rx) = channel();
@@ -553,8 +572,7 @@ pub fn spawn_engine(deps: EngineDeps, settings: Settings) -> (Sender<Command>, J
             let origin = Instant::now();
             let mut engine = Engine::new(deps, settings, engine_tx);
             loop {
-                let period = Duration::from_secs(1) / engine.settings.fps.max(1);
-                match rx.recv_timeout(period) {
+                match rx.recv_timeout(engine.wait_time(origin.elapsed())) {
                     Ok(Command::Shutdown) => {
                         engine.handle(Command::Shutdown, origin.elapsed());
                         break;
