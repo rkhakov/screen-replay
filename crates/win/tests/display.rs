@@ -1,3 +1,4 @@
+#![cfg(windows)]
 //! Integration tests for the display helpers and sound assets, against the
 //! real monitors of this machine.
 mod common;

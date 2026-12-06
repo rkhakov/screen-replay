@@ -2,15 +2,20 @@
 //! and pumps messages until the window is closed or the process is killed.
 //! With `--hang` as argv[2] it stops pumping after half a second, so Windows
 //! soon reports the window as hung.
+#[cfg(windows)]
 use windows::core::{w, HSTRING};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+#[cfg(windows)]
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PostQuitMessage,
     RegisterClassW, SetTimer, TranslateMessage, CW_USEDEFAULT, MSG, WINDOW_EX_STYLE, WM_DESTROY,
     WM_TIMER, WNDCLASSW, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
+#[cfg(windows)]
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_DESTROY {
         unsafe { PostQuitMessage(0) };
@@ -24,6 +29,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
 }
 
+#[cfg(windows)]
 fn main() -> windows::core::Result<()> {
     let title = std::env::args()
         .nth(1)
@@ -66,3 +72,7 @@ fn main() -> windows::core::Result<()> {
     }
     Ok(())
 }
+
+/// The example is Windows-only; elsewhere it builds as an empty program.
+#[cfg(not(windows))]
+fn main() {}

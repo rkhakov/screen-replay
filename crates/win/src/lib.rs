@@ -1,3 +1,4 @@
+#![cfg(windows)]
 //! sr-win: Windows-specific implementations of the `sr-core` platform traits.
 //!
 //! DPI: this crate never changes the process DPI awareness. Monitor sizes are
