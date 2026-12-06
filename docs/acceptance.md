@@ -85,12 +85,12 @@ Same legend. Everything below is run on macOS 14 or later, with the bundle built
 
 ## Build and bundle
 - [x] `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass on macOS.
-- [ ] Verified by the user: `cargo tauri build --target universal-apple-darwin` produces `Screen Replay.app` and the `.dmg`; `lipo -archs` on the binary shows `x86_64 arm64`; `codesign -dv` shows the signature.
+- [ ] Verified by the user: `CI=true cargo tauri build --target universal-apple-darwin` produces `Screen Replay.app` and the `.dmg`; `lipo -archs` on the binary shows `x86_64 arm64`; `codesign -dv` shows the signature. (`CI=true` skips the Finder window styling of the `.dmg`; without it the build waits for the "Terminal wants to control Finder" prompt.)
 - [ ] Verified by the user: the bundle `Info.plist` has `LSMinimumSystemVersion` 14.0, `LSUIElement` and `NSScreenCaptureUsageDescription` (`plutil -p "Screen Replay.app/Contents/Info.plist"`).
 - [ ] Verified by the user: with `APPLE_SIGNING_IDENTITY="Screen Replay Dev"` the build is signed with that certificate and the Screen Recording permission survives a rebuild.
 
 ## Installation and first launch
-- [ ] Verified by the user: Gatekeeper first launch: on a Mac that downloaded the `.dmg`, the app opens through right-click → Open, or after `xattr -cr "/Applications/Screen Replay.app"`.
+- [ ] Verified by the user: Gatekeeper first launch: on a Mac that downloaded the `.dmg`, the app opens after `xattr -cr "/Applications/Screen Replay.app"` (any macOS version); on macOS 15 and later also via System Settings → Privacy & Security → "Screen Replay was blocked…" → Open Anyway (right-click → Open does not work there); on macOS 14 also via right-click → Open → Open. After installing a new build, macOS may ask for the Screen Recording permission again.
 - [ ] Verified by the user: the app has no Dock icon; its icon is in the menu bar and the settings window opens from the tray menu.
 - [ ] Verified by the user: the first launch with no `~/Library/Application Support/ScreenRecord/settings.json` opens the settings window right away; the log is written next to it.
 - [ ] Verified by the user: the first launch shows the macOS prompt to allow notifications.

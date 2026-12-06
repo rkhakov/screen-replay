@@ -115,7 +115,7 @@ const Hotkeys = (() => {
       if (e.ctrlKey) mods.push('Ctrl');
       if (e.altKey) mods.push('Alt');
       if (e.shiftKey) mods.push('Shift');
-      if (e.metaKey) mods.push('Super');
+      if (e.metaKey) mods.push(IS_MAC ? 'Cmd' : 'Super');
       if (!mods.length) return; // a modifier is required
       draft[key] = [...mods, keyName(e.code)].join('+');
       document.querySelector(`.hk-warn[data-for="${input.id}"]`).textContent = '';

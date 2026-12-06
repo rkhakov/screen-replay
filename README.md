@@ -54,8 +54,10 @@ Run a development build the same way (`cargo tauri dev`). To build the release `
 
 ```
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
-cargo tauri build --target universal-apple-darwin
+CI=true cargo tauri build --target universal-apple-darwin
 ```
+
+`CI=true` makes the `.dmg` step skip the Finder window styling (icon layout, background). Without it, macOS asks whether Terminal may control Finder, and the build waits for your answer; if you prefer the styled window, leave `CI=true` out and allow it when asked.
 
 The results are in `target/universal-apple-darwin/release/bundle/` (`macos/Screen Replay.app` and `dmg/Screen Replay_<version>_universal.dmg`). Without `--target`, `cargo tauri build` builds for the current machine only, into `target/release/bundle/`. On macOS the bundle targets, the minimum system version (14.0) and the signing settings come from `app/src-tauri/tauri.macos.conf.json`; Windows bundling is not affected.
 
@@ -70,7 +72,7 @@ Then build with the certificate:
 
 ```
 export APPLE_SIGNING_IDENTITY="Screen Replay Dev"
-cargo tauri build --target universal-apple-darwin
+CI=true cargo tauri build --target universal-apple-darwin
 ```
 
 The `APPLE_SIGNING_IDENTITY` variable overrides the `-` in `tauri.macos.conf.json`. The app is not notarized (there is no Apple Developer membership), so Gatekeeper warns on the first launch on another Mac; see below.
@@ -78,8 +80,11 @@ The `APPLE_SIGNING_IDENTITY` variable overrides the `-` in `tauri.macos.conf.jso
 ### For friends (installing on macOS)
 
 1. Open the `.dmg` and drag Screen Replay to Applications.
-2. The first launch: right-click (or Control-click) the app in Applications and choose Open, then Open again in the dialog. Alternatively, run in Terminal: `xattr -cr "/Applications/Screen Replay.app"`, and then open the app normally.
-3. The app appears as an icon in the menu bar. When it asks for the Screen Recording permission (or shows the banner in its settings window), click "Open System Settings", switch Screen Replay on in Privacy & Security → Screen Recording, and then click "Restart Screen Replay" in the banner. macOS applies a new permission only after the app restarts.
+2. The first launch. The app is not notarized by Apple, so macOS blocks it at first. Use whichever of these suits you:
+   - Works on every macOS version, simplest: open Terminal (Applications → Utilities), paste `xattr -cr "/Applications/Screen Replay.app"`, press Return, then open the app normally.
+   - macOS 15 (Sequoia) or later, without Terminal: open the app once and dismiss the warning. Then open System Settings → Privacy & Security, scroll down to "Screen Replay was blocked…", click Open Anyway, and confirm with your password or Touch ID. (On macOS 15 right-click → Open no longer works for this.)
+   - macOS 14 (Sonoma): right-click (or Control-click) the app in Applications, choose Open, then Open again in the dialog.
+3. The app appears as an icon in the menu bar. When it asks for the Screen Recording permission (or shows the banner in its settings window), click "Open System Settings", switch Screen Replay on in Privacy & Security → Screen Recording, and then click "Restart Screen Replay" in the banner. macOS applies a new permission only after the app restarts. After you install an update (a new build), macOS may ask for the Screen Recording permission again.
 4. Allow notifications when macOS asks, if you want toasts.
 
 While a preset is bound and the pre-roll is above 0, the app captures the screen all the time to fill the pre-roll, so macOS shows its screen-recording indicator in the menu bar. On macOS 15 and later the system also asks from time to time whether Screen Replay may keep recording. Set the pre-roll to 0 to stop capture while you are not recording.
