@@ -16,8 +16,12 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
-/// Toasts are shown under PowerShell's AppUserModelID until the installer
-/// registers our own (Task 16).
+/// Release builds use the bundle identifier, which the NSIS installer sets as
+/// the AppUserModelID of the Start-menu shortcut. Debug builds are not
+/// installed, so they borrow PowerShell's AppUserModelID.
+#[cfg(not(debug_assertions))]
+const TOAST_APP_ID: &str = "com.screenrecord.app";
+#[cfg(debug_assertions)]
 const TOAST_APP_ID: &str = sr_win::POWERSHELL_APP_ID;
 pub const MAIN_WINDOW: &str = "main";
 
