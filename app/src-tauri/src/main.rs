@@ -164,6 +164,10 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         notifier.notify(&Notice::HotkeyBusy(status.busy.join(", ")));
     }
     *lock(&app.state::<AppState>().hotkey_status) = status;
+    if settings.presets.is_empty() {
+        // First run (or every preset deleted): nothing to record yet.
+        show_settings(app);
+    }
     Ok(())
 }
 
