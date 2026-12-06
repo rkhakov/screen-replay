@@ -21,6 +21,7 @@ use sr_core::h264::{annexb_to_avcc, AvcConfig, EncodedSample};
 use sr_core::platform::{EncoderParams, VideoEncoder};
 use std::collections::VecDeque;
 use std::mem::ManuallyDrop;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
@@ -37,6 +38,24 @@ const NEED_INPUT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// 100-ns units per second (MF sample time).
 const HNS_PER_SEC: i64 = 10_000_000;
+
+/// Set once a hardware encoder failed inside `encode`: from then on this
+/// process creates software encoders only (otherwise the engine's
+/// recreate-on-failure would pick the same failing MFT again forever).
+static HW_FAILED: AtomicBool = AtomicBool::new(false);
+
+fn hardware_failed() -> bool {
+    HW_FAILED.load(Ordering::Relaxed)
+}
+
+/// Records an `encode` result: a hardware error makes software sticky.
+fn note_encode_result<T>(kind: &str, r: &anyhow::Result<T>) {
+    if let (Err(e), "hardware") = (r, kind) {
+        if !HW_FAILED.swap(true, Ordering::Relaxed) {
+            eprintln!("sr-win: hardware H.264 encoder failed ({e:#}); software from now on");
+        }
+    }
+}
 
 fn to_hns(d: Duration) -> i64 {
     (d.as_nanos() / 100) as i64
@@ -104,6 +123,10 @@ impl MfEncoder {
     /// Hardware encoder if one is available and accepts the settings, else software.
     pub fn new(p: &EncoderParams) -> anyhow::Result<Self> {
         init_com_and_mf()?;
+        if hardware_failed() {
+            eprintln!("sr-win: hardware H.264 encoder failed earlier; using software");
+            return Self::new_software(p);
+        }
         match Self::new_hardware(p) {
             Ok(e) => Ok(e),
             Err(e) => {
@@ -308,27 +331,49 @@ impl MfEncoder {
             // Software encoder reports 0 sometimes; a raw frame always fits.
             let raw = self.params.width * self.params.height * 3 / 2;
             self.out_buf_size = info.cbSize.max(raw);
-            if self.config.is_none() {
-                if let Ok(t) = self.mft.GetOutputCurrentType(self.out_id) {
-                    if let Some(hdr) = blob(&t, &MF_MT_MPEG_SEQUENCE_HEADER) {
-                        let (_, sps, pps) = annexb_to_avcc(&hdr);
-                        self.set_config(sps, pps);
-                    }
-                }
-            }
+        }
+        self.read_sequence_header()
+    }
+
+    /// Applies `MF_MT_MPEG_SEQUENCE_HEADER` of the current output type, if any.
+    fn read_sequence_header(&mut self) -> anyhow::Result<()> {
+        // SAFETY: COM calls on a valid MFT.
+        let hdr = unsafe { self.mft.GetOutputCurrentType(self.out_id) }
+            .ok()
+            .and_then(|t| blob(&t, &MF_MT_MPEG_SEQUENCE_HEADER));
+        if let Some(hdr) = hdr {
+            let (_, sps, pps) = annexb_to_avcc(&hdr);
+            self.update_config(sps, pps)?;
         }
         Ok(())
     }
 
-    fn set_config(&mut self, sps: Option<Vec<u8>>, pps: Option<Vec<u8>>) {
-        if let (None, Some(sps), Some(pps)) = (&self.config, sps, pps) {
-            self.config = Some(AvcConfig {
-                sps,
-                pps,
-                width: self.params.width,
-                height: self.params.height,
-            });
+    /// Takes SPS/PPS from the sequence header or in-band. A missing one keeps
+    /// the stored value. New parameter sets replace the stored ones until the
+    /// first sample is returned (so the first keyframe's in-band sets win over
+    /// the header); after that a change is an error, since the muxer has only
+    /// the first config and the file would not decode.
+    fn update_config(&mut self, sps: Option<Vec<u8>>, pps: Option<Vec<u8>>) -> anyhow::Result<()> {
+        let old = self.config.as_ref();
+        let (Some(sps), Some(pps)) = (
+            sps.or_else(|| old.map(|c| c.sps.clone())),
+            pps.or_else(|| old.map(|c| c.pps.clone())),
+        ) else {
+            return Ok(()); // still incomplete
+        };
+        if old.is_some_and(|c| c.sps == sps && c.pps == pps) {
+            return Ok(());
         }
+        if old.is_some() && self.last_out_pts.is_some() {
+            bail!("{} encoder changed SPS/PPS mid-stream", self.kind);
+        }
+        self.config = Some(AvcConfig {
+            sps,
+            pps,
+            width: self.params.width,
+            height: self.params.height,
+        });
+        Ok(())
     }
 
     fn input_sample(&self, f: &Nv12Frame, hns: i64) -> anyhow::Result<IMFSample> {
@@ -501,7 +546,11 @@ impl MfEncoder {
             let mut ptr = std::ptr::null_mut();
             let mut len = 0u32;
             buf.Lock(&mut ptr, None, Some(&mut len))?;
-            let bytes = std::slice::from_raw_parts(ptr, len as usize).to_vec();
+            let bytes = if len == 0 || ptr.is_null() {
+                Vec::new()
+            } else {
+                std::slice::from_raw_parts(ptr, len as usize).to_vec()
+            };
             buf.Unlock()?;
             let clean = s.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) != 0;
             (bytes, s.GetSampleTime()?, clean)
@@ -511,7 +560,7 @@ impl MfEncoder {
         }
         let (data, sps, pps) = annexb_to_avcc(&bytes);
         let had_headers = sps.is_some() || pps.is_some();
-        self.set_config(sps, pps);
+        self.update_config(sps, pps)?;
         if data.is_empty() {
             if had_headers {
                 return Ok(()); // headers-only output; the frame follows
@@ -519,6 +568,10 @@ impl MfEncoder {
             bail!("{} encoder output is not Annex B H.264", self.kind);
         }
         let keyframe = clean || has_idr(&data);
+        if self.config.is_none() {
+            // Some encoders publish the header only after the first output.
+            self.read_sequence_header()?;
+        }
         if self.config.is_none() {
             bail!("{} encoder produced a sample before SPS/PPS", self.kind);
         }
@@ -534,6 +587,20 @@ impl MfEncoder {
             data,
         });
         Ok(())
+    }
+
+    fn encode_frame(&mut self, f: &Nv12Frame, pts: Duration) -> anyhow::Result<Vec<EncodedSample>> {
+        let hns = to_hns(pts);
+        let sample = self.input_sample(f, hns)?;
+        self.apply_keyframe_request();
+        self.pending.push_back((hns, pts));
+        let mut out = Vec::new();
+        if self.events.is_some() {
+            self.encode_async(&sample, &mut out)?;
+        } else {
+            self.encode_sync(&sample, &mut out)?;
+        }
+        Ok(out)
     }
 
     /// The exact input pts for an output sample time (inputs the encoder
@@ -568,17 +635,9 @@ impl VideoEncoder for MfEncoder {
                 f.data.len()
             );
         }
-        let hns = to_hns(pts);
-        let sample = self.input_sample(f, hns)?;
-        self.apply_keyframe_request();
-        self.pending.push_back((hns, pts));
-        let mut out = Vec::new();
-        if self.events.is_some() {
-            self.encode_async(&sample, &mut out)?;
-        } else {
-            self.encode_sync(&sample, &mut out)?;
-        }
-        Ok(out)
+        let r = self.encode_frame(f, pts);
+        note_encode_result(self.kind, &r);
+        r
     }
 
     fn config(&self) -> Option<AvcConfig> {
@@ -716,4 +775,75 @@ fn has_idr(data: &[u8]) -> bool {
         i += 4 + len;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params() -> EncoderParams {
+        EncoderParams {
+            width: 320,
+            height: 240,
+            fps: 30,
+            bitrate: 2_000_000,
+            keyframe_interval: Duration::from_secs(1),
+        }
+    }
+
+    /// The only test in this binary touching `HW_FAILED`, so no races.
+    #[test]
+    fn hardware_failure_makes_software_sticky() {
+        HW_FAILED.store(false, Ordering::Relaxed);
+        note_encode_result::<()>("software", &Err(anyhow!("boom")));
+        assert!(
+            !hardware_failed(),
+            "software errors do not disable hardware"
+        );
+        note_encode_result("hardware", &Ok(()));
+        assert!(!hardware_failed());
+        note_encode_result::<()>("hardware", &Err(anyhow!("boom")));
+        assert!(hardware_failed());
+        let e = MfEncoder::new(&params()).expect("encoder");
+        assert_eq!(e.encoder_kind(), "software");
+        drop(e);
+        HW_FAILED.store(false, Ordering::Relaxed);
+    }
+
+    fn sw_encoder() -> MfEncoder {
+        MfEncoder::new_software(&params()).expect("software encoder")
+    }
+
+    #[test]
+    fn in_band_parameter_sets_replace_header_before_first_sample() {
+        let mut e = sw_encoder();
+        e.config = None;
+        e.update_config(Some(vec![0x67, 1]), Some(vec![0x68, 1]))
+            .unwrap();
+        e.update_config(Some(vec![0x67, 2]), None).unwrap();
+        let c = e.config.clone().unwrap();
+        assert_eq!((c.sps, c.pps), (vec![0x67, 2], vec![0x68, 1]));
+        assert_eq!((c.width, c.height), (320, 240));
+    }
+
+    #[test]
+    fn parameter_set_change_after_first_sample_is_an_error() {
+        let mut e = sw_encoder();
+        e.config = None;
+        e.update_config(Some(vec![0x67, 1]), Some(vec![0x68, 1]))
+            .unwrap();
+        e.last_out_pts = Some(Duration::ZERO);
+        // Same sets again: fine.
+        e.update_config(Some(vec![0x67, 1]), Some(vec![0x68, 1]))
+            .unwrap();
+        assert!(e.update_config(None, Some(vec![0x68, 9])).is_err());
+    }
+
+    #[test]
+    fn incomplete_parameter_sets_leave_config_unset() {
+        let mut e = sw_encoder();
+        e.config = None;
+        e.update_config(Some(vec![0x67, 1]), None).unwrap();
+        assert!(e.config.is_none());
+    }
 }
