@@ -1,0 +1,109 @@
+name: Release
+
+# Builds the Windows installer and the universal macOS .dmg and publishes them
+# as a GitHub Release. Start it by pushing a version tag that matches
+# "version" in app/src-tauri/tauri.conf.json, e.g.:
+#   git tag v0.1.0 && git push origin v0.1.0
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the app version
+        shell: bash
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("app/src-tauri/tauri.conf.json"))["version"])')"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match version $version in tauri.conf.json"
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  bundle-macos:
+    name: bundle (macOS universal)
+    needs: check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install tauri-cli --version "^2" --locked
+      - name: Build universal bundle
+        env:
+          CI: "true"
+        run: cargo tauri build --target universal-apple-darwin
+      - name: Verify the binary is universal
+        run: |
+          set -euo pipefail
+          dir="target/universal-apple-darwin/release/bundle/macos/Screen Replay.app/Contents/MacOS"
+          for bin in "$dir"/*; do
+            archs="$(lipo -archs "$bin")"
+            echo "$bin: $archs"
+            case " $archs " in *" x86_64 "*) ;; *) echo "missing x86_64"; exit 1;; esac
+            case " $archs " in *" arm64 "*) ;; *) echo "missing arm64"; exit 1;; esac
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 1
+
+  bundle-windows:
+    name: bundle (Windows installer)
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install tauri-cli --version "^2" --locked
+      - run: cargo tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: publish release
+    needs: [bundle-macos, bundle-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Screen Replay $GITHUB_REF_NAME" \
+            --generate-notes \
+            --notes "Windows: run the *-setup.exe installer. macOS (14 or later, Apple Silicon and Intel): open the .dmg and drag Screen Replay to Applications; the app is not notarized, so see \"For friends\" in the README for the first launch."

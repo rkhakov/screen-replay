@@ -101,7 +101,18 @@ On macOS the settings and the log are in `~/Library/Application Support/ScreenRe
 cargo test --workspace
 ```
 
-Please also keep `cargo fmt --all` and `cargo clippy --workspace --all-targets` free of warnings. Every pull request runs fmt, clippy and the tests on Windows and macOS 14 in GitHub Actions (`.github/workflows/ci.yml`), and builds the Windows installer and the universal macOS `.dmg`, which you can download from the run's Artifacts. The manual acceptance checklist is in [`docs/acceptance.md`](docs/acceptance.md).
+Please also keep `cargo fmt --all` and `cargo clippy --workspace --all-targets` free of warnings. Every pull request and every push to `main` runs fmt, clippy and the tests on Windows and macOS in GitHub Actions (`.github/workflows/ci.yml`). The manual acceptance checklist is in [`docs/acceptance.md`](docs/acceptance.md).
+
+## Releases
+
+Installers are built only for releases. To publish one, set `version` in `app/src-tauri/tauri.conf.json`, commit it, then push a matching tag:
+
+```
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+`.github/workflows/release.yml` runs the checks and tests again, builds the Windows installer (`*_x64-setup.exe`) and the universal macOS `.dmg` (Apple Silicon and Intel), and publishes both as a GitHub Release. Friends download them from the repository's Releases page. The workflow stops if the tag does not match the version.
 
 ## Project layout
 

@@ -1,5 +1,7 @@
 name: CI
 
+# Lint and tests only. Installers are built by release.yml when a version tag is pushed.
+
 on:
   pull_request:
   push:
@@ -9,8 +11,6 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # The bundles depend on this gate only: the tests below include desktop and
-  # hardware integration tests that a hosted runner may not support.
   lint:
     name: lint (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -39,51 +39,3 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
-
-  bundle-macos:
-    name: bundle (macOS universal)
-    needs: lint
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo install tauri-cli --version "^2" --locked
-      - name: Build universal bundle
-        env:
-          CI: "true"
-        run: cargo tauri build --target universal-apple-darwin
-      - name: Verify the binary is universal
-        run: |
-          set -euo pipefail
-          dir="target/universal-apple-darwin/release/bundle/macos/Screen Replay.app/Contents/MacOS"
-          ls -l "$dir"
-          for bin in "$dir"/*; do
-            archs="$(lipo -archs "$bin")"
-            echo "$bin: $archs"
-            case " $archs " in *" x86_64 "*) ;; *) echo "missing x86_64"; exit 1;; esac
-            case " $archs " in *" arm64 "*) ;; *) echo "missing arm64"; exit 1;; esac
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Screen-Replay-macOS-dmg
-          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
-          if-no-files-found: error
-
-  bundle-windows:
-    name: bundle (Windows installer)
-    needs: lint
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo install tauri-cli --version "^2" --locked
-      - run: cargo tauri build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Screen-Replay-Windows-installer
-          path: target/release/bundle/nsis/*.exe
-          if-no-files-found: error
