@@ -11,6 +11,7 @@ use crate::platform::{
 use crate::recorder::{Input, NoticeKind, Output, RecState, Recorder};
 use crate::settings::{PresetId, PresetTarget, Settings};
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -281,15 +282,7 @@ impl Engine {
                     p.request_keyframe();
                 }
             }
-            Output::EndFile => {
-                let nothing_written = self.file.is_active() && !self.file.is_open();
-                match self.file.end() {
-                    Some(Ok(path)) => self.notify(Notice::Saved(path)),
-                    Some(Err(e)) => self.notify(Notice::SaveFailed(e.to_string())),
-                    None if nothing_written => self.notify(Notice::NoFrames),
-                    None => {}
-                }
-            }
+            Output::EndFile => self.end_file(Notice::Saved),
             Output::RetrySearch => self.retry_search(),
             Output::SwitchToNextPreset => self.switch_preset(),
             Output::Notify(k) => {
@@ -303,6 +296,18 @@ impl Engine {
                 };
                 self.notify(n);
             }
+        }
+    }
+
+    /// Closes the file, reporting the result; `saved` makes the notice of a
+    /// successfully closed file.
+    fn end_file(&mut self, saved: fn(PathBuf) -> Notice) {
+        let nothing_written = self.file.is_active() && !self.file.is_open();
+        match self.file.end() {
+            Some(Ok(path)) => self.notify(saved(path)),
+            Some(Err(e)) => self.notify(Notice::SaveFailed(e.to_string())),
+            None if nothing_written => self.notify(Notice::NoFrames),
+            None => {}
         }
     }
 
@@ -553,8 +558,8 @@ impl Engine {
             p.reset_stream();
         }
         if self.file.is_open() {
-            // What was written is valid: finish it (Saved), then back to Ready.
-            self.apply(Output::EndFile);
+            // What was written is valid: finish it, then back to Ready.
+            self.end_file(Notice::RecordingInterrupted);
             self.feed(Input::FileFailed);
         } else if self.file.is_active() {
             self.file_failed(Notice::EncoderFailed);

@@ -206,13 +206,18 @@ fn drive(a: &Args, tx: &Sender<Command>, rx: &Receiver<Event>) -> Result<PathBuf
     tx.send(Command::Stop)?;
     let saved = wait_for(rx, Duration::from_secs(a.post as u64 + 15), |e| match e {
         Event::Notice(Notice::Saved(p)) => Some(Ok(p.clone())),
-        Event::Notice(Notice::SaveFailed(e)) => Some(Err(anyhow!("save failed: {e}"))),
+        Event::Notice(
+            n @ (Notice::SaveFailed(_)
+            | Notice::NoFrames
+            | Notice::EncoderFailed
+            | Notice::RecordingInterrupted(_)),
+        ) => Some(Err(anyhow!("{}", n.text()))),
         _ => None,
     });
     if minimized {
         show_window(window, true);
     }
-    saved.ok_or_else(|| anyhow!("no Saved/SaveFailed notice in time"))?
+    saved.ok_or_else(|| anyhow!("no save notice in time"))?
 }
 
 /// Prints events for `d`.

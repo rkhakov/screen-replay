@@ -803,7 +803,7 @@ fn encoder_failure_in_ready_recreates_stream() {
 }
 
 #[test]
-fn encoder_failure_while_recording_saves_file() {
+fn encoder_failure_while_recording_reports_interrupted_file() {
     let mut h = H::new(
         settings(5, 2, vec![window_preset("Игра")]),
         vec![game_window()],
@@ -816,7 +816,8 @@ fn encoder_failure_while_recording_saves_file() {
     h.run(0.1);
     let notes = h.notes.take();
     let path = h.files.paths()[0].clone();
-    assert_eq!(notes, vec![Notice::Saved(path)]);
+    assert_eq!(notes, vec![Notice::RecordingInterrupted(path)]);
+    assert_eq!(h.saved_count(), 0, "not reported as a normal save");
     assert_eq!(h.state(), RecState::Ready);
     let s = &h.summaries()[0];
     assert_eq!(s.sample_count, 31, "pending GOP was written by finish()");
