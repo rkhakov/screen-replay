@@ -34,8 +34,10 @@ pub struct MacNotifier {
 }
 
 impl MacNotifier {
-    /// Installs the click/foreground delegate (once per process). Without a
-    /// bundle identifier, logs a warning once and posts nothing.
+    /// Installs the click/foreground delegate and asks for permission (once
+    /// per process), so the prompt shows at startup rather than mid-recording
+    /// and the first notice is not lost to it. Without a bundle identifier,
+    /// logs a warning once and posts nothing.
     pub fn new() -> Self {
         let bundled = NSBundle::mainBundle().bundleIdentifier().is_some();
         if bundled {
@@ -48,6 +50,7 @@ impl MacNotifier {
                 // as the process.
                 std::mem::forget(delegate);
             });
+            request_authorization_once(&UNUserNotificationCenter::currentNotificationCenter());
         } else {
             static WARNED: Once = Once::new();
             WARNED.call_once(|| log::warn!("no bundle identifier: notifications are off"));
@@ -68,7 +71,6 @@ impl Notifier for MacNotifier {
             return;
         }
         let center = UNUserNotificationCenter::currentNotificationCenter();
-        request_authorization_once(&center);
 
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(TITLE));
@@ -96,7 +98,7 @@ impl Notifier for MacNotifier {
     }
 }
 
-/// Asks for alert and sound permission on the first notice. macOS shows the
+/// Asks for alert and sound permission, once per process. macOS shows the
 /// prompt once; later requests return the stored answer.
 fn request_authorization_once(center: &UNUserNotificationCenter) {
     static REQUESTED: Once = Once::new();
