@@ -321,11 +321,6 @@ mod tests {
 
     #[test]
     fn defaults_match_spec() {
-        const MOD: &str = if cfg!(target_os = "macos") {
-            "Cmd"
-        } else {
-            "Ctrl"
-        };
         let s = Settings::default();
         assert_eq!(
             (
@@ -337,9 +332,24 @@ mod tests {
             ),
             (60, 60, 30, true, false)
         );
-        assert_eq!(s.hotkeys.start, format!("{MOD}+Shift+F9"));
-        assert_eq!(s.hotkeys.stop, format!("{MOD}+Shift+F10"));
-        assert_eq!(s.hotkeys.next_preset, format!("{MOD}+Shift+F11"));
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            (
+                s.hotkeys.start.as_str(),
+                s.hotkeys.stop.as_str(),
+                s.hotkeys.next_preset.as_str()
+            ),
+            ("Cmd+Shift+F9", "Cmd+Shift+F10", "Cmd+Shift+F11")
+        );
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(
+            (
+                s.hotkeys.start.as_str(),
+                s.hotkeys.stop.as_str(),
+                s.hotkeys.next_preset.as_str()
+            ),
+            ("Ctrl+Shift+F9", "Ctrl+Shift+F10", "Ctrl+Shift+F11")
+        );
         assert!(s.output_dir.ends_with("ScreenRecord"));
         assert!(s.validate().is_ok());
     }
