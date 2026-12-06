@@ -188,6 +188,31 @@ fn watch_fires_on_new_window() {
 }
 
 #[test]
+fn watch_fires_when_window_process_is_killed() {
+    let (title, _) = unique_title();
+    let fired = Arc::new(AtomicBool::new(false));
+    let handle = {
+        let fired = fired.clone();
+        watch_windows(move || fired.store(true, Ordering::SeqCst)).expect("watch_windows")
+    };
+    let mut helper = Helper::spawn(&title);
+    poll(Duration::from_secs(5), || find_titled(&title)).expect("helper window not listed");
+    // Let the debounce window of the "shown" call pass, then reset.
+    std::thread::sleep(Duration::from_millis(400));
+    fired.store(false, Ordering::SeqCst);
+    helper.0.kill().expect("kill helper");
+    let _ = helper.0.wait();
+    let ok = poll(Duration::from_secs(5), || {
+        fired.load(Ordering::SeqCst).then_some(())
+    });
+    assert!(
+        ok.is_some(),
+        "on_change not called within 5 s after the window's process was killed"
+    );
+    drop(handle);
+}
+
+#[test]
 fn monitors_nonempty() {
     init_dpi();
     let ms = WinWindowSystem.monitors();

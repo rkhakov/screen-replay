@@ -1,9 +1,14 @@
 //! Window-change notifications via WinEvent hooks on a dedicated thread.
 //!
-//! `on_change` is triggered only by `EVENT_OBJECT_SHOW`, `EVENT_OBJECT_HIDE`
-//! and `EVENT_OBJECT_NAMECHANGE` for top-level windows (`OBJID_WINDOW`,
-//! `CHILDID_SELF`, `GetAncestor(hwnd, GA_ROOT) == hwnd`) of other processes.
-//! Moves, focus, state and z-order changes are not hooked at all. Calls are
+//! `on_change` is triggered only by `EVENT_OBJECT_DESTROY`, `EVENT_OBJECT_SHOW`,
+//! `EVENT_OBJECT_HIDE` and `EVENT_OBJECT_NAMECHANGE` with `OBJID_WINDOW` /
+//! `CHILDID_SELF`, from other processes, when the window is top-level
+//! (`GetAncestor(hwnd, GA_ROOT) == hwnd`) or already dead (`!IsWindow`). The
+//! hook is out-of-context, so a window whose process was killed is usually
+//! gone by the time its HIDE/DESTROY arrives; dead windows are let through so
+//! that disappearance is never missed (this also lets through some destroyed
+//! child windows; the throttle absorbs them). Moves, focus, state and z-order
+//! changes are not hooked at all. Calls are
 //! throttled to at most one per 300 ms, with a trailing call after a burst.
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -15,10 +20,10 @@ use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetAncestor, GetMessageW, KillTimer, PeekMessageW, PostThreadMessageW,
-    SetTimer, TranslateMessage, CHILDID_SELF, EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE,
-    EVENT_OBJECT_SHOW, GA_ROOT, MSG, OBJID_WINDOW, PM_NOREMOVE, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_QUIT, WM_TIMER,
+    DispatchMessageW, GetAncestor, GetMessageW, IsWindow, KillTimer, PeekMessageW,
+    PostThreadMessageW, SetTimer, TranslateMessage, CHILDID_SELF, EVENT_OBJECT_DESTROY,
+    EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE, GA_ROOT, MSG, OBJID_WINDOW, PM_NOREMOVE,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_QUIT, WM_TIMER,
 };
 
 /// Minimum spacing between two `on_change` calls.
@@ -79,7 +84,7 @@ thread_local! {
 
 /// Event ranges hooked; `triggers` is the same set as a predicate.
 const HOOKED: [(u32, u32); 2] = [
-    (EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE),
+    (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE), // DESTROY, SHOW, HIDE
     (EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE),
 ];
 
@@ -158,7 +163,7 @@ unsafe extern "system" fn on_win_event(
         || hwnd.is_invalid()
         || id_object != OBJID_WINDOW.0
         || id_child != CHILDID_SELF as i32
-        || unsafe { GetAncestor(hwnd, GA_ROOT) } != hwnd
+        || !is_dead_or_top_level(hwnd)
     {
         return;
     }
@@ -185,6 +190,10 @@ unsafe extern "system" fn on_win_event(
     if let Some(f) = fire {
         f();
     }
+}
+
+fn is_dead_or_top_level(hwnd: HWND) -> bool {
+    unsafe { !IsWindow(Some(hwnd)).as_bool() || GetAncestor(hwnd, GA_ROOT) == hwnd }
 }
 
 fn on_timer(timer_id: usize) {
@@ -322,9 +331,11 @@ mod tests {
     #[test]
     fn only_show_hide_and_rename_trigger() {
         use windows::Win32::UI::WindowsAndMessaging::{
-            EVENT_OBJECT_FOCUS, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
-            EVENT_OBJECT_REORDER, EVENT_OBJECT_STATECHANGE,
+            EVENT_OBJECT_DESTROY, EVENT_OBJECT_FOCUS, EVENT_OBJECT_HIDE,
+            EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW,
+            EVENT_OBJECT_STATECHANGE,
         };
+        assert!(triggers(EVENT_OBJECT_DESTROY));
         assert!(triggers(EVENT_OBJECT_SHOW));
         assert!(triggers(EVENT_OBJECT_HIDE));
         assert!(triggers(EVENT_OBJECT_NAMECHANGE));
