@@ -84,6 +84,16 @@ impl<W: Write> Fmp4Writer<W> {
         &self.out
     }
 
+    /// The underlying writer, e.g. to sync it after a fragment.
+    pub fn get_mut(&mut self) -> &mut W {
+        &mut self.out
+    }
+
+    /// Number of fragments written so far.
+    pub fn fragments(&self) -> u32 {
+        self.sequence
+    }
+
     /// Writes the buffered GOP (its last sample uses its own `duration`), then
     /// the `mfra` index if any fragment was written, and returns the writer.
     pub fn finish(mut self) -> io::Result<W> {

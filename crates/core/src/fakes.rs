@@ -4,12 +4,12 @@ use crate::h264::{AvcConfig, EncodedSample};
 use crate::notices::Notice;
 use crate::platform::{
     CaptureEvent, CaptureSource, CaptureTarget, EncoderParams, FileSink, MonitorInfo, Notifier,
-    VideoEncoder, WindowId, WindowInfo, WindowSystem,
+    OutputFile, VideoEncoder, WindowId, WindowInfo, WindowSystem,
 };
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -240,6 +240,7 @@ type FileMap = HashMap<PathBuf, Arc<Mutex<Vec<u8>>>>;
 pub struct MemFiles {
     pub files: Arc<Mutex<FileMap>>,
     fail: Arc<AtomicBool>,
+    syncs: Arc<AtomicUsize>,
 }
 
 impl MemFiles {
@@ -254,13 +255,24 @@ impl MemFiles {
         p.sort();
         p
     }
+    /// Calls of [`OutputFile::sync`] on all files.
+    pub fn syncs(&self) -> usize {
+        self.syncs.load(Ordering::SeqCst)
+    }
     pub fn bytes(&self, path: &Path) -> Option<Vec<u8>> {
         let files = self.files.lock().unwrap();
         files.get(path).map(|b| b.lock().unwrap().clone())
     }
 }
 
-struct MemWriter(Arc<Mutex<Vec<u8>>>);
+struct MemWriter(Arc<Mutex<Vec<u8>>>, Arc<AtomicUsize>);
+
+impl OutputFile for MemWriter {
+    fn sync(&mut self) -> io::Result<()> {
+        self.1.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
 
 impl Write for MemWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
@@ -273,7 +285,7 @@ impl Write for MemWriter {
 }
 
 impl FileSink for MemFiles {
-    fn create(&self, path: &Path) -> io::Result<Box<dyn Write + Send>> {
+    fn create(&self, path: &Path) -> io::Result<Box<dyn OutputFile>> {
         if self.fail.load(Ordering::SeqCst) {
             return Err(io::Error::other("диск недоступен"));
         }
@@ -283,6 +295,6 @@ impl FileSink for MemFiles {
         }
         let buf = Arc::new(Mutex::new(Vec::new()));
         files.insert(path.to_path_buf(), buf.clone());
-        Ok(Box::new(MemWriter(buf)))
+        Ok(Box::new(MemWriter(buf, self.syncs.clone())))
     }
 }

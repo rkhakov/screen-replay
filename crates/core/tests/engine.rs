@@ -918,3 +918,23 @@ fn idle_without_pipeline_waits_poll_interval() {
         "fps 10 while capturing"
     );
 }
+
+#[test]
+fn file_synced_per_fragment() {
+    let mut h = H::new(
+        settings(2, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.run(2.0);
+    h.cmd(Command::Start);
+    h.run(0.15);
+    let opened = h.files.syncs();
+    assert!(opened >= 1, "init segment and pre-roll synced: {opened}");
+    h.run(2.0);
+    let during = h.files.syncs();
+    assert!(during >= opened + 2, "one sync per GOP fragment: {during}");
+    h.cmd(Command::Stop);
+    h.run(1.5);
+    assert_eq!(h.saved_count(), 1);
+    assert!(h.files.syncs() > during, "finish synced");
+}

@@ -3,14 +3,14 @@ use super::pipeline::Pipeline;
 use crate::fmp4::Fmp4Writer;
 use crate::h264::EncodedSample;
 use crate::naming::{file_name, unique_path};
-use crate::platform::FileSink;
-use std::io::{self, Write};
+use crate::platform::{FileSink, OutputFile};
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// Media timescale of written files.
 const TIMESCALE: u32 = 90_000;
 
-type FileWriter = Fmp4Writer<Box<dyn Write + Send>>;
+type FileWriter = Fmp4Writer<Box<dyn OutputFile>>;
 
 /// Output file of the current recording. Opened lazily once the encoder config is known.
 pub(super) enum FileSlot {
@@ -68,10 +68,18 @@ impl FileSlot {
             for old in pipeline.ring.snapshot() {
                 writer.write_sample(&old)?;
             }
+            writer.get_mut().sync()?;
             *self = FileSlot::Open { path, writer };
         }
         match self {
-            FileSlot::Open { writer, .. } => writer.write_sample(s),
+            FileSlot::Open { writer, .. } => {
+                let before = writer.fragments();
+                writer.write_sample(s)?;
+                if writer.fragments() != before {
+                    writer.get_mut().sync()?; // a finished GOP survives a crash
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -79,7 +87,9 @@ impl FileSlot {
     /// Closes the file. `None` if nothing was written yet.
     pub(super) fn end(&mut self) -> Option<io::Result<PathBuf>> {
         match std::mem::replace(self, FileSlot::Idle) {
-            FileSlot::Open { path, writer } => Some(writer.finish().map(|_| path)),
+            FileSlot::Open { path, writer } => {
+                Some(writer.finish().and_then(|mut f| f.sync()).map(|_| path))
+            }
             _ => None,
         }
     }
