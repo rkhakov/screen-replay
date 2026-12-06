@@ -246,6 +246,7 @@ pub fn save_settings(
     let status = hotkeys::apply(&app, &s.hotkeys);
     *lock(&state.hotkey_status) = status.clone();
     crate::apply_autostart(&app, s.autostart);
+    crate::indicator::settings_changed(&app);
     crate::tray::refresh(&app);
     Ok(status)
 }

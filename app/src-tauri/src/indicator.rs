@@ -144,7 +144,8 @@ pub fn create(app: &AppHandle) {
         }
     };
     if let Err(e) = win.set_ignore_cursor_events(true) {
-        log::warn!("indicator: ignore cursor events: {e}");
+        log::warn!("indicator cannot let clicks through, the pill is disabled: {e}");
+        return;
     }
     let hwnd = match win.hwnd() {
         Ok(h) => h.0 as isize,
@@ -210,6 +211,23 @@ fn hide(app: &AppHandle) {
         unsafe {
             let _ = ShowWindow(HWND(hwnd as *mut c_void), SW_HIDE);
         }
+        // The page drops its content, so it never flashes on the next show.
+        let hidden = ShowEvent {
+            kind: "hidden",
+            secs: None,
+        };
+        let _ = app.emit_to(INDICATOR_WINDOW, EV_SHOW, hidden);
+    }
+}
+
+/// The settings changed: a pill showing while the overlay is now off is
+/// hidden. Main thread.
+pub fn settings_changed(app: &AppHandle) {
+    let overlay = app
+        .try_state::<crate::state::AppState>()
+        .is_some_and(|st| lock(&st.settings).indication.overlay);
+    if !overlay {
+        hide(app);
     }
 }
 

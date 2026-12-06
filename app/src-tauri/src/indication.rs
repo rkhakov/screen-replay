@@ -70,12 +70,12 @@ fn push_if(acts: &mut Vec<Action>, on: bool, a: Action) {
     }
 }
 
-/// Whether the notice is toasted, and what it does to the pill.
+/// Whether the notice is toasted, and what it does to the pill. Errors hide
+/// it even with the overlay off: it may have been turned off mid-recording.
 pub fn on_notice(n: &Notice, ind: &Indication) -> (bool, Option<Action>) {
-    let pill = |a| ind.overlay.then_some(a);
     match n {
-        Notice::Saved(_) => (ind.notify_saved, pill(Action::ShowSaved)),
-        n if n.is_error() => (true, pill(Action::HidePill)),
+        Notice::Saved(_) => (ind.notify_saved, ind.overlay.then_some(Action::ShowSaved)),
+        n if n.is_error() => (true, Some(Action::HidePill)),
         _ => (true, None),
     }
 }
@@ -322,12 +322,9 @@ mod tests {
         for n in errors() {
             assert!(n.is_error());
             assert_eq!(on_notice(&n, &all_on()), (true, Some(HidePill)), "{n:?}");
-            // Toggles never silence errors.
-            let ind = Indication {
-                overlay: true,
-                ..all_off()
-            };
-            assert_eq!(on_notice(&n, &ind), (true, Some(HidePill)), "{n:?}");
+            // Toggles never silence errors, and a pill left from before the
+            // overlay was turned off is hidden too.
+            assert_eq!(on_notice(&n, &all_off()), (true, Some(HidePill)), "{n:?}");
         }
     }
 
@@ -354,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn overlay_off_means_no_pill_actions() {
+    fn overlay_off_never_shows_the_pill() {
         let ind = Indication {
             overlay: false,
             ..all_on()
@@ -371,9 +368,9 @@ mod tests {
                 assert!(!acts.iter().any(is_pill), "{prev:?} → {next:?}: {acts:?}");
             }
         }
-        for n in errors().into_iter().chain([saved()]) {
-            let (_, act) = on_notice(&n, &ind);
-            assert_eq!(act, None, "{n:?}");
+        assert_eq!(on_notice(&saved(), &ind).1, None);
+        for n in errors() {
+            assert_eq!(on_notice(&n, &ind).1, Some(HidePill), "{n:?}");
         }
     }
 

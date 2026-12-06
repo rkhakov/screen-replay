@@ -1,6 +1,7 @@
 // Recording indicator pill. Rust emits `indicator://show` with
-// {kind: "recording" | "finishing" | "saved", secs?} and shows the window;
-// this page only draws it. After 2 s of «Сохранено» it asks Rust to hide.
+// {kind: "recording" | "finishing" | "saved" | "hidden", secs?} and shows
+// or hides the window; this page only draws it. After 2 s of «Сохранено» it
+// asks Rust to hide. "hidden" stops the clock and clears the pill.
 'use strict';
 
 const { invoke } = window.__TAURI__.core;
@@ -34,6 +35,12 @@ function run(draw) {
 
 function show({ kind, secs }) {
   stopTimers();
+  if (kind === 'hidden') {
+    text.textContent = '';
+    pill.hidden = true;
+    return;
+  }
+  pill.hidden = false;
   pill.dataset.kind = kind;
   if (kind === 'recording') {
     run((s) => {

@@ -26,6 +26,8 @@ html, body {
   white-space: nowrap;
 }
 
+.pill[hidden] { display: none; }
+
 .pill[data-kind="recording"] { background: #d92d2d; color: #ffffff; }
 .pill[data-kind="finishing"] { background: #f5a623; color: #1c1400; }
 .pill[data-kind="saved"]     { background: #1e9e4a; color: #ffffff; }
