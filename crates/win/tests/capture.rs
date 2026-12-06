@@ -1,3 +1,4 @@
+#![cfg(windows)]
 //! WGC capture against real windows/monitors. Uses the `test_window` helper.
 mod common;
 

@@ -2,27 +2,20 @@
 //! indication: runs the actions of [`crate::indication`] — pill, toasts and
 //! sounds — for engine state changes and notices.
 use crate::indication::{self, Action, Phase, SoundKind};
+use crate::platform::{
+    self, device_of_window, move_window, pill_exclude_from_capture, pill_hide, pill_show_inactive,
+    primary_work_area, resize_window, scale_of_device, work_area_of_device, PlatformNotifier,
+    Sound, WindowSystemImpl,
+};
 use crate::state::lock;
 use serde::Serialize;
 use sr_core::{
     match_window, Indication, MatchResult, Notice, Notifier, PresetTarget, RecState, Settings,
     WindowSystem,
 };
-use sr_win::{
-    device_of_window, exclude_from_capture, primary_work_area, scale_of_device,
-    work_area_of_device, Sound, ToastNotifier, WinWindowSystem,
-};
-use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
-};
-use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{
-    SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SW_HIDE,
-};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const INDICATOR_WINDOW: &str = "indicator";
 /// Event to the pill page: [`ShowEvent`].
@@ -39,11 +32,11 @@ const SAFETY_NET: Duration = Duration::from_secs(3);
 pub struct AppNotifier {
     app: AppHandle,
     settings: Arc<Mutex<Settings>>,
-    toast: ToastNotifier,
+    toast: PlatformNotifier,
 }
 
 impl AppNotifier {
-    pub fn new(app: AppHandle, settings: Arc<Mutex<Settings>>, toast: ToastNotifier) -> Self {
+    pub fn new(app: AppHandle, settings: Arc<Mutex<Settings>>, toast: PlatformNotifier) -> Self {
         Self {
             app,
             settings,
@@ -72,7 +65,7 @@ impl AppNotifier {
     fn run(&self, a: Action) {
         match a {
             Action::Toast(n) => self.toast.notify(&n),
-            Action::Sound(k) => sr_win::play(match k {
+            Action::Sound(k) => platform::play(match k {
                 SoundKind::Start => Sound::Start,
                 SoundKind::Stop => Sound::Stop,
             }),
@@ -103,9 +96,9 @@ pub struct Pill(Mutex<PillState>);
 
 #[derive(Default)]
 struct PillState {
-    /// The window's handle once it exists and is excluded from capture;
-    /// `None`: the pill is never shown.
-    hwnd: Option<isize>,
+    /// The window exists and is excluded from capture; otherwise the pill
+    /// is never shown.
+    available: bool,
     /// Bumped by every show or hide; the safety net acts only if it is unchanged.
     epoch: u64,
     /// "Saved" or the preview is showing (it asks to be hidden after 2 s).
@@ -168,20 +161,17 @@ pub fn create(app: &AppHandle) {
         log::warn!("indicator cannot let clicks through, the pill is disabled: {e}");
         return;
     }
-    let hwnd = match win.hwnd() {
-        Ok(h) => h.0 as isize,
-        Err(e) => {
-            log::warn!("indicator: no HWND, no pill: {e}");
-            return;
-        }
-    };
     if visible_for_test() {
         log::warn!("indicator: SR_PILL_VISIBLE_FOR_TEST=1, the pill is NOT excluded from capture");
-        lock(&app.state::<Pill>().0).hwnd = Some(hwnd);
-    } else if exclude_from_capture(hwnd) {
-        lock(&app.state::<Pill>().0).hwnd = Some(hwnd);
+        lock(&app.state::<Pill>().0).available = true;
     } else {
-        log::warn!("indicator cannot be excluded from capture, the pill is disabled");
+        match pill_exclude_from_capture(&win) {
+            Some(true) => lock(&app.state::<Pill>().0).available = true,
+            Some(false) => {
+                log::warn!("indicator cannot be excluded from capture, the pill is disabled")
+            }
+            None => {}
+        }
     }
 }
 
@@ -200,7 +190,7 @@ fn visible_for_test() -> bool {
 /// Whether the pill window exists and may be shown.
 fn pill_available(app: &AppHandle) -> bool {
     app.try_state::<Pill>()
-        .is_some_and(|p| lock(&p.0).hwnd.is_some())
+        .is_some_and(|p| lock(&p.0).available)
 }
 
 /// Keeps the recording's start time and the tail's end. Any thread.
@@ -241,15 +231,15 @@ fn show(app: &AppHandle, kind: &'static str, secs: Option<u32>) {
     ) else {
         return;
     };
-    let (hwnd, ms) = {
+    let ms = {
         let mut p = lock(&pill.0);
-        let Some(hwnd) = p.hwnd else {
+        if !p.available {
             return;
-        };
+        }
         p.epoch += 1;
         p.transient = matches!(kind, "saved" | "preview");
         let now = Instant::now();
-        let ms = match (kind, p.progress) {
+        match (kind, p.progress) {
             ("recording", Progress::Recording { since }) => Some(now - since),
             ("recording", _) => Some(Duration::ZERO),
             ("finishing", Progress::Finishing { until }) => {
@@ -258,8 +248,7 @@ fn show(app: &AppHandle, kind: &'static str, secs: Option<u32>) {
             ("finishing", _) => Some(Duration::from_secs(secs.unwrap_or(0).into())),
             _ => None,
         }
-        .map(|d| d.as_millis() as u64);
-        (hwnd, ms)
+        .map(|d| d.as_millis() as u64)
     };
     // A new recording may target another monitor; a pill appearing without
     // a recording first (overlay turned on meanwhile) needs a place too.
@@ -267,22 +256,22 @@ fn show(app: &AppHandle, kind: &'static str, secs: Option<u32>) {
         place(app, &win);
     }
     let _ = win.emit_to(INDICATOR_WINDOW, EV_SHOW, ShowEvent { kind, ms });
-    show_inactive(hwnd);
+    pill_show_inactive(&win);
 }
 
 fn hide(app: &AppHandle) {
     let Some(pill) = app.try_state::<Pill>() else {
         return;
     };
-    let hwnd = {
+    let available = {
         let mut p = lock(&pill.0);
         p.epoch += 1;
         p.transient = false;
-        p.hwnd
+        p.available
     };
-    if let Some(hwnd) = hwnd {
-        unsafe {
-            let _ = ShowWindow(HWND(hwnd as *mut c_void), SW_HIDE);
+    if available {
+        if let Some(win) = app.get_webview_window(INDICATOR_WINDOW) {
+            pill_hide(&win);
         }
         // The page drops its content, so it never flashes on the next show.
         let hidden = ShowEvent {
@@ -330,17 +319,6 @@ fn phase(app: &AppHandle) -> Phase {
                 left_secs: left.as_secs_f64().ceil() as u32,
             }
         }
-    }
-}
-
-/// Shows the window on top without activating it. Tauri's `show()` uses
-/// `SW_SHOW`, which would take the focus from the user's window, so the pill
-/// is shown and hidden with Win32 calls only.
-fn show_inactive(hwnd: isize) {
-    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
-    let hwnd = HWND(hwnd as *mut c_void);
-    if let Err(e) = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) } {
-        log::warn!("indicator show: {e}");
     }
 }
 
@@ -407,9 +385,9 @@ fn place(app: &AppHandle, win: &tauri::WebviewWindow) {
     let (x, y) = indication::pill_position(work, s.indication.overlay_corner, w, h, margin);
     // Moving onto a monitor with another DPI may rescale the window, so the
     // size is set once it is there, then the position again.
-    let _ = win.set_position(PhysicalPosition::new(x, y));
-    let _ = win.set_size(PhysicalSize::new(w, h));
-    let _ = win.set_position(PhysicalPosition::new(x, y));
+    move_window(win, x, y, scale);
+    resize_window(win, w, h, scale);
+    move_window(win, x, y, scale);
 }
 
 /// What the active preset records.
@@ -418,13 +396,17 @@ fn active_target(s: &Settings) -> Option<&PresetTarget> {
     Some(&preset.target)
 }
 
-/// GDI device name of the monitor the active preset records, if known.
+/// Device name of the monitor the active preset records, if known.
 fn target_device(s: &Settings) -> Option<String> {
     match active_target(s)? {
         PresetTarget::Window {
             exe_name,
             title_contains,
-        } => match match_window(exe_name, title_contains, &WinWindowSystem.list_windows()) {
+        } => match match_window(
+            exe_name,
+            title_contains,
+            &WindowSystemImpl::default().list_windows(),
+        ) {
             MatchResult::Unique(id) => device_of_window(id),
             MatchResult::NotFound | MatchResult::Ambiguous(_) => None,
         },

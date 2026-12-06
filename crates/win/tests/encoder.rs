@@ -1,3 +1,4 @@
+#![cfg(windows)]
 //! Media Foundation H.264 encoder: default (hardware, else software) and
 //! forced software paths. Each test prints which encoder kind it exercised.
 use sr_core::frame::Nv12Frame;

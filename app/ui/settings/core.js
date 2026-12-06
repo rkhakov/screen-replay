@@ -50,13 +50,23 @@ function uuid4() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-// "\\.\DISPLAY1" -> "DISPLAY1"
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// A device name of a monitor that is not connected, shortened:
+// "\\.\DISPLAY1" -> "DISPLAY1"; a display UUID (macOS) -> its first 8 characters.
 function shortDevice(name) {
+  if (UUID_RE.test(name)) return name.slice(0, 8);
   return name.replace(/^\\\\\.\\/, '');
 }
 
+// What to show for a device name: the connected monitor's label, else the short name.
+function deviceLabel(name) {
+  const m = app.monitors.find((mon) => mon.device_name === name);
+  return m ? m.label : shortDevice(name);
+}
+
 function monitorLabel(m, i) {
-  return `${t('ui.monitor_n', { n: i + 1 })} — ${shortDevice(m.device_name)} ${m.width}×${m.height}`;
+  return `${t('ui.monitor_n', { n: i + 1 })} — ${m.label} ${m.width}×${m.height}`;
 }
 
 /** "1280×720 at (0, 0)" */
@@ -78,16 +88,23 @@ function describeTarget(target) {
   if (mon) {
     const i = app.monitors.findIndex((m) => m.device_name === mon.device_name);
     const n = i >= 0 ? t('ui.monitor_n', { n: i + 1 }) : t('ui.kind.monitor');
-    return `${n} · ${shortDevice(mon.device_name)} ${mon.width}×${mon.height}`;
+    return `${n} · ${deviceLabel(mon.device_name)} ${mon.width}×${mon.height}`;
   }
   if (reg) {
-    return `${t('ui.target.region', { rect: rectLabel(reg.rect) })} · ${shortDevice(reg.device_name)}`;
+    return `${t('ui.target.region', { rect: rectLabel(reg.rect) })} · ${deviceLabel(reg.device_name)}`;
   }
   return '';
 }
 
+// Modifier spellings the hotkey plugin treats as the same key.
+const MOD_ALIASES = { cmd: 'super', command: 'super', option: 'alt', control: 'ctrl' };
+
+function normKeys(k) {
+  return k.trim().toLowerCase().split('+').map((p) => MOD_ALIASES[p] || p).join('+');
+}
+
 function sameKeys(a, b) {
-  return a.trim().toLowerCase() === b.trim().toLowerCase();
+  return normKeys(a) === normKeys(b);
 }
 
 /** Non-negative integer typed in an input, or null. */

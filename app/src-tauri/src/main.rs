@@ -1,5 +1,5 @@
-//! Screen Replay tray application: wires the sr-core engine to the Windows
-//! implementations from sr-win, the tray menu and global hotkeys.
+//! Screen Replay tray application: wires the sr-core engine to the platform
+//! implementations (see [`platform`]), the tray menu and global hotkeys.
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -8,25 +8,19 @@ mod hotkeys;
 mod indication;
 mod indicator;
 mod logfile;
+mod platform;
 mod state;
 mod tray;
 
 use indicator::AppNotifier;
+use platform::{create_encoder, new_capture, new_notifier, watch_windows, WindowSystemImpl};
 use sr_core::{spawn_engine, Command, EngineDeps, Notice, Notifier, RecState, StdFiles};
-use sr_win::{create_encoder, watch_windows, ToastNotifier, WgcCapture, WinWindowSystem};
 use state::{lock, AppState};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
-/// Release builds use the bundle identifier, which the NSIS installer sets as
-/// the AppUserModelID of the Start-menu shortcut. Debug builds are not
-/// installed, so they borrow PowerShell's AppUserModelID.
-#[cfg(not(debug_assertions))]
-const TOAST_APP_ID: &str = "com.screenrecord.app";
-#[cfg(debug_assertions)]
-const TOAST_APP_ID: &str = sr_win::POWERSHELL_APP_ID;
 pub const MAIN_WINDOW: &str = "main";
 
 fn main() {
@@ -61,6 +55,9 @@ fn main() {
             commands::save_settings,
             commands::save_ui_settings,
             commands::get_log_path,
+            commands::get_capture_permission,
+            commands::open_capture_settings,
+            commands::restart_app,
             commands::open_log_folder,
             commands::list_windows,
             commands::window_thumbnail,
@@ -73,6 +70,9 @@ fn main() {
             indicator::indicator_hide,
         ])
         .setup(|app| {
+            // A menu-bar app: no Dock icon, no app menu.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             setup(app.handle())?;
             Ok(())
         })
@@ -111,7 +111,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let notifier = Arc::new(AppNotifier::new(
         app.clone(),
         shared.clone(),
-        ToastNotifier::new(TOAST_APP_ID),
+        new_notifier(),
     ));
     // Before the engine starts, so the first recording finds the pill.
     indicator::create(app);
@@ -121,10 +121,10 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         capture: {
             // Read at pipeline start, so a new fps applies to the next pipeline.
             let s = shared.clone();
-            Box::new(move || Box::new(WgcCapture::new(lock(&s).fps)))
+            Box::new(move || new_capture(lock(&s).fps))
         },
         encoder: Box::new(create_encoder),
-        windows: Arc::new(WinWindowSystem),
+        windows: Arc::new(WindowSystemImpl::default()),
         notifier: notifier.clone(),
         files: Box::new(StdFiles),
         now_local: Box::new(|| chrono::Local::now().naive_local()),
@@ -187,6 +187,11 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
     // The config holds the English title; this one follows the language.
     commands::set_window_titles(app);
+
+    // Once per start: the system prompt appears only when it was not decided.
+    if !platform::screen_capture_allowed() {
+        platform::request_screen_capture();
+    }
 
     tray::create(app)?;
     apply_autostart(app, settings.autostart);

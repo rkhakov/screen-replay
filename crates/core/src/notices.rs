@@ -26,6 +26,8 @@ pub enum Notice {
     /// The monitor of a Monitor/Region preset went away while bound.
     MonitorUnavailable(String),
     NoPresets,
+    /// The OS denied screen recording access; capture cannot start.
+    CapturePermissionNeeded,
     /// Hotkeys that could not be registered, joined with ", ".
     HotkeyBusy(String),
     RecordingStarted,
@@ -55,6 +57,7 @@ impl Notice {
             Notice::MonitorChanged(n) => name("notice.monitor_changed", n),
             Notice::MonitorUnavailable(n) => name("notice.monitor_unavailable", n),
             Notice::NoPresets => tr("notice.no_presets"),
+            Notice::CapturePermissionNeeded => tr("notice.capture_permission_needed"),
             Notice::HotkeyBusy(keys) => tr_args("notice.hotkey_busy", &[("keys", keys)]),
             Notice::RecordingStarted => tr("notice.recording_started"),
             Notice::Finishing(n) => tr_args("notice.finishing", &[("secs", &n.to_string())]),
@@ -69,6 +72,7 @@ impl Notice {
                 | Notice::RecordingInterrupted(_)
                 | Notice::NoFrames
                 | Notice::EncoderFailed
+                | Notice::CapturePermissionNeeded
         )
     }
 
@@ -205,6 +209,7 @@ mod tests {
             Notice::RecordingInterrupted(p()),
             Notice::NoFrames,
             Notice::EncoderFailed,
+            Notice::CapturePermissionNeeded,
         ];
         let others = [
             Notice::PresetNotFound("x".into()),

@@ -4,7 +4,7 @@ use crate::h264::{AvcConfig, EncodedSample};
 use crate::notices::Notice;
 use crate::platform::{
     CaptureEvent, CaptureSource, CaptureTarget, EncoderParams, FileSink, MonitorInfo, Notifier,
-    OutputFile, VideoEncoder, WindowId, WindowInfo, WindowSystem,
+    OutputFile, PermissionDenied, VideoEncoder, WindowId, WindowInfo, WindowSystem,
 };
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
@@ -87,6 +87,8 @@ pub struct FakeCaptureState {
     pub starts: usize,
     pub target: Option<CaptureTarget>,
     pub cursor: bool,
+    /// While set, `start` fails with [`PermissionDenied`].
+    pub deny_permission: bool,
     /// Sink of the running capture; tests usually feed frames via `Engine::handle` instead.
     pub sink: Option<Box<dyn FnMut(CaptureEvent) + Send>>,
 }
@@ -109,6 +111,9 @@ impl CaptureSource for FakeCapture {
         sink: Box<dyn FnMut(CaptureEvent) + Send>,
     ) -> anyhow::Result<()> {
         let mut s = self.state.lock().unwrap();
+        if s.deny_permission {
+            return Err(anyhow::Error::new(PermissionDenied));
+        }
         s.running = true;
         s.starts += 1;
         s.target = Some(target.clone());

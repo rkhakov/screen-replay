@@ -19,6 +19,17 @@ impl Lang {
 
 type Map = BTreeMap<String, String>;
 
+/// Suffix of the per-platform text overrides (`<key>@macos`), if the build
+/// platform has any.
+pub const PLATFORM_SUFFIX: Option<&str> = if cfg!(target_os = "macos") {
+    Some("@macos")
+} else {
+    None
+};
+
+/// Every override suffix; keys ending in one are never exposed by [`strings`].
+const OVERRIDE_SUFFIXES: [&str; 1] = ["@macos"];
+
 static CURRENT: RwLock<Lang> = RwLock::new(Lang::En);
 
 /// Sets the process-wide language used by [`tr`] and [`tr_args`].
@@ -40,7 +51,7 @@ pub fn lang_code(lang: Lang) -> &'static str {
 
 /// The text of `key` in the current language.
 pub fn tr(key: &str) -> String {
-    resolve(map(lang()), map(Lang::En), key)
+    resolve_for(map(lang()), map(Lang::En), key, PLATFORM_SUFFIX)
 }
 
 /// [`tr`] with each `{name}` replaced by its value from `args`.
@@ -48,11 +59,16 @@ pub fn tr_args(key: &str, args: &[(&str, &str)]) -> String {
     substitute(&tr(key), args)
 }
 
-/// Every key with its text in `lang`, English where `lang` has none.
+/// Every base key with its text in `lang`, English where `lang` has none.
+/// Platform overrides are folded in: on a platform with a suffix each base
+/// value is its override (resolved like [`tr`]); suffixed keys are not listed.
 pub fn strings(lang: Lang) -> Map {
-    let mut all = map(Lang::En).clone();
-    all.extend(map(lang).iter().map(|(k, v)| (k.clone(), v.clone())));
-    all
+    let (cur, en) = (map(lang), map(Lang::En));
+    en.keys()
+        .chain(cur.keys())
+        .filter(|k| !OVERRIDE_SUFFIXES.iter().any(|s| k.ends_with(s)))
+        .map(|k| (k.clone(), resolve_for(cur, en, k, PLATFORM_SUFFIX)))
+        .collect()
 }
 
 /// The parsed map of `lang`; empty (so lookups fall back) if the embedded
@@ -72,8 +88,15 @@ fn map(lang: Lang) -> &'static Map {
     })
 }
 
-/// `key` in `cur`, else in `en`, else the key itself.
-fn resolve(cur: &Map, en: &Map, key: &str) -> String {
+/// `key` in `cur`, else in `en`, else the key itself. With a `suffix` the
+/// override `key+suffix` is tried first, in `cur` and then in `en`.
+fn resolve_for(cur: &Map, en: &Map, key: &str, suffix: Option<&str>) -> String {
+    if let Some(suffix) = suffix {
+        let over = format!("{key}{suffix}");
+        if let Some(text) = cur.get(&over).or_else(|| en.get(&over)) {
+            return text.clone();
+        }
+    }
     cur.get(key)
         .or_else(|| en.get(key))
         .cloned()
@@ -182,9 +205,9 @@ mod tests {
     fn tr_falls_back_to_english_then_key() {
         let en = pair(&[("a", "A en"), ("b", "B en")]);
         let ru = pair(&[("a", "A ru")]);
-        assert_eq!(resolve(&ru, &en, "a"), "A ru");
-        assert_eq!(resolve(&ru, &en, "b"), "B en");
-        assert_eq!(resolve(&ru, &en, "missing.key"), "missing.key");
+        assert_eq!(resolve_for(&ru, &en, "a", None), "A ru");
+        assert_eq!(resolve_for(&ru, &en, "b", None), "B en");
+        assert_eq!(resolve_for(&ru, &en, "missing.key", None), "missing.key");
     }
 
     #[test]
@@ -202,11 +225,60 @@ mod tests {
         let (en, ru) = (map(Lang::En), map(Lang::Ru));
         let all = strings(Lang::Ru);
         assert!(!all.is_empty());
-        assert_eq!(all.len(), en.len());
-        for (key, text) in &all {
-            assert_eq!(Some(text), ru.get(key), "{key} is missing in ru.json");
+        let base: BTreeSet<_> = en.keys().filter(|k| !k.ends_with("@macos")).collect();
+        assert_eq!(all.keys().collect::<BTreeSet<_>>(), base);
+        for key in all.keys() {
+            assert!(ru.contains_key(key), "{key} is missing in ru.json");
         }
-        assert_eq!(&strings(Lang::En), en);
+        if PLATFORM_SUFFIX.is_none() {
+            for (key, text) in &all {
+                assert_eq!(Some(text), ru.get(key));
+            }
+            assert_eq!(strings(Lang::En).len(), all.len());
+        }
+    }
+
+    #[test]
+    fn override_wins_when_suffix_given() {
+        let m = pair(&[("a", "A"), ("a@macos", "M")]);
+        assert_eq!(resolve_for(&m, &m, "a", Some("@macos")), "M");
+        assert_eq!(resolve_for(&m, &m, "a", None), "A");
+    }
+
+    #[test]
+    fn override_falls_back_to_en_override_before_cur_base() {
+        let en = pair(&[("a", "A"), ("a@macos", "M")]);
+        let ru = pair(&[("a", "Ра")]);
+        assert_eq!(resolve_for(&ru, &en, "a", Some("@macos")), "M");
+    }
+
+    #[test]
+    fn every_override_has_a_base_key_and_same_placeholders() {
+        let en = map(Lang::En);
+        for lang in Lang::ALL {
+            for (key, text) in map(lang) {
+                let Some(base) = key.strip_suffix("@macos") else {
+                    continue;
+                };
+                let base_text = en
+                    .get(base)
+                    .unwrap_or_else(|| panic!("{key} has no base key {base}"));
+                assert_eq!(
+                    placeholders(base_text),
+                    placeholders(text),
+                    "placeholders of {key} in {}",
+                    lang_code(lang)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn strings_never_expose_suffixed_keys() {
+        for lang in Lang::ALL {
+            let all = strings(lang);
+            assert!(all.keys().all(|k| !k.contains('@')), "{all:?}");
+        }
     }
 
     #[test]

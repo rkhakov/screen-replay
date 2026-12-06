@@ -3,7 +3,7 @@
 //! the notice and the user's indication toggles.
 use sr_core::{Corner, Indication, Notice, PresetTarget, RecState, Rect};
 
-/// A cue for `sr_win::play`.
+/// A cue for `platform::play`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SoundKind {
     Start,
@@ -246,6 +246,7 @@ mod tests {
             Notice::SaveFailed("disk full".into()),
             Notice::NoFrames,
             Notice::EncoderFailed,
+            Notice::CapturePermissionNeeded,
         ]
     }
 

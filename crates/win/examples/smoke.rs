@@ -11,17 +11,25 @@
 //! after Start (and restores it at the end).
 //! Exits non-zero when the window is not found, saving fails or times out, or
 //! the file does not check out.
+#[cfg(windows)]
 use anyhow::{anyhow, bail, Context, Result};
+#[cfg(windows)]
 use sr_core::{
     match_window, spawn_engine, Command, EngineDeps, MatchResult, Notice, Notifier, Preset,
     PresetTarget, RecState, Settings, StdFiles, WindowId, WindowSystem,
 };
+#[cfg(windows)]
 use sr_win::{create_encoder, ToastNotifier, WgcCapture, WinWindowSystem, POWERSHELL_APP_ID};
+#[cfg(windows)]
 use std::path::PathBuf;
+#[cfg(windows)]
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+#[cfg(windows)]
 use std::sync::Arc;
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 struct Args {
     exe: String,
     title: String,
@@ -33,6 +41,7 @@ struct Args {
     minimize_after: Option<u64>,
 }
 
+#[cfg(windows)]
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
     let (mut exe, mut title, mut pre, mut post, mut record, mut out) =
@@ -65,17 +74,20 @@ fn parse_args() -> Result<Args> {
     })
 }
 
+#[cfg(windows)]
 enum Event {
     State(RecState),
     Notice(Notice),
 }
 
 /// Shows toasts and forwards every notice to the example.
+#[cfg(windows)]
 struct Forward {
     toast: ToastNotifier,
     tx: Sender<Event>,
 }
 
+#[cfg(windows)]
 impl Notifier for Forward {
     fn notify(&self, n: &Notice) {
         self.toast.notify(n);
@@ -84,6 +96,7 @@ impl Notifier for Forward {
 }
 
 /// Prints events until one satisfies `pred` (returned) or `timeout` passes.
+#[cfg(windows)]
 fn wait_for<T>(
     rx: &Receiver<Event>,
     timeout: Duration,
@@ -108,8 +121,10 @@ fn wait_for<T>(
 }
 
 /// Prints the sr-core/sr-win diagnostics to stderr.
+#[cfg(windows)]
 struct StderrLog;
 
+#[cfg(windows)]
 impl log::Log for StderrLog {
     fn enabled(&self, m: &log::Metadata) -> bool {
         m.level() <= log::Level::Info
@@ -122,6 +137,7 @@ impl log::Log for StderrLog {
     fn flush(&self) {}
 }
 
+#[cfg(windows)]
 fn main() {
     if log::set_logger(&StderrLog).is_ok() {
         log::set_max_level(log::LevelFilter::Info);
@@ -135,6 +151,7 @@ fn main() {
     }
 }
 
+#[cfg(windows)]
 fn run() -> Result<()> {
     let argv: Vec<String> = std::env::args().collect();
     if let [_, flag, file] = argv.as_slice() {
@@ -196,6 +213,7 @@ fn run() -> Result<()> {
 }
 
 /// Waits for Ready, pre-roll, records, stops and waits for the save.
+#[cfg(windows)]
 fn drive(a: &Args, tx: &Sender<Command>, rx: &Receiver<Event>) -> Result<PathBuf> {
     let ready = |e: &Event| matches!(e, Event::State(RecState::Ready)).then_some(());
     wait_for(rx, Duration::from_secs(10), ready)
@@ -239,10 +257,12 @@ fn drive(a: &Args, tx: &Sender<Command>, rx: &Receiver<Event>) -> Result<PathBuf
 }
 
 /// Prints events for `d`.
+#[cfg(windows)]
 fn drain(rx: &Receiver<Event>, d: Duration) {
     wait_for::<()>(rx, d, |_| None);
 }
 
+#[cfg(windows)]
 fn bound_window(exe: &str, title: &str) -> Result<WindowId> {
     match match_window(exe, title, &WinWindowSystem.list_windows()) {
         MatchResult::Unique(id) => Ok(id),
@@ -251,6 +271,7 @@ fn bound_window(exe: &str, title: &str) -> Result<WindowId> {
 }
 
 /// Minimizes (`restore == false`) or restores the window.
+#[cfg(windows)]
 fn show_window(id: WindowId, restore: bool) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_MINIMIZE, SW_RESTORE};
@@ -260,6 +281,7 @@ fn show_window(id: WindowId, restore: bool) {
 }
 
 /// Checks the file; `expected` is the nominal length (pre + record + post).
+#[cfg(windows)]
 fn verify(path: &std::path::Path, expected: Duration) -> Result<()> {
     println!("saved: {}", path.display());
     let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
@@ -290,6 +312,7 @@ fn verify(path: &std::path::Path, expected: Duration) -> Result<()> {
 
 /// Opens a file with Media Foundation's source reader (the parser used by
 /// Movies & TV / Media Player) and decodes all video frames.
+#[cfg(windows)]
 mod mf_check {
     use anyhow::{Context, Result};
     use std::path::Path;
@@ -371,3 +394,7 @@ mod mf_check {
         }
     }
 }
+
+/// The example is Windows-only; elsewhere it builds as an empty program.
+#[cfg(not(windows))]
+fn main() {}

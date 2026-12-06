@@ -1,3 +1,4 @@
+#![cfg(windows)]
 //! Window snapshots against a real window from the `test_window` helper.
 mod common;
 

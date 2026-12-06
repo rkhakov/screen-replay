@@ -1,3 +1,4 @@
+#![cfg(windows)]
 //! Integration tests against real windows. A separate helper process
 //! (`examples/test_window.rs`) opens a window with a unique title.
 mod common;

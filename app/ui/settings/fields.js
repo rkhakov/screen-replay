@@ -25,11 +25,23 @@ const Hotkeys = (() => {
     'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight',
     'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight',
   ]);
+  const IS_MAC = navigator.userAgent.includes('Mac');
+  // Display only: the stored strings keep the plugin's names (Super, Alt).
+  const MAC_LABELS = { Super: 'Cmd', Alt: 'Option' };
+  // A settings file from a Mac stores Cmd, which is the Windows key here.
+  const PC_LABELS = { Cmd: 'Super', Command: 'Super', Option: 'Alt' };
   let draft = {}; // what the fields show, possibly invalid
+
+  /** The hotkey as shown in a field: Cmd/Option on a Mac, Super/Alt elsewhere. */
+  function label(hotkey) {
+    const names = IS_MAC ? MAC_LABELS : PC_LABELS;
+    const key = (p) => names[p] || names[p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()] || p;
+    return hotkey.split('+').map(key).join('+');
+  }
 
   function render() {
     draft = { ...app.settings.hotkeys };
-    for (const [id, key] of Object.entries(FIELDS)) $(id).value = draft[key];
+    for (const [id, key] of Object.entries(FIELDS)) $(id).value = label(draft[key]);
     renderWarnings();
   }
 
@@ -91,7 +103,7 @@ const Hotkeys = (() => {
       input.placeholder = t('ui.hk.press');
     });
     input.addEventListener('blur', () => {
-      input.value = draft[key];
+      input.value = label(draft[key]);
       input.placeholder = '';
     });
     input.addEventListener('keydown', (e) => {
@@ -106,7 +118,7 @@ const Hotkeys = (() => {
       if (e.ctrlKey) mods.push('Ctrl');
       if (e.altKey) mods.push('Alt');
       if (e.shiftKey) mods.push('Shift');
-      if (e.metaKey) mods.push('Super');
+      if (e.metaKey) mods.push(IS_MAC ? 'Cmd' : 'Super');
       if (!mods.length) return; // a modifier is required
       draft[key] = [...mods, keyName(e.code)].join('+');
       document.querySelector(`.hk-warn[data-for="${input.id}"]`).textContent = '';

@@ -88,6 +88,17 @@
           </div>
         </header>
 
+        <div id="perm-banner" class="infobar" role="alert" hidden>
+          <div>
+            <b data-i18n="ui.perm.text">Screen Recording permission is off. Without it Screen Replay can't capture the screen or see window titles.</b>
+            <div class="infobar-actions">
+              <button type="button" id="perm-open" class="btn accent" data-i18n="ui.perm.open">Open System Settings</button>
+              <button type="button" id="perm-restart" class="btn" data-i18n="ui.perm.restart">Restart Screen Replay</button>
+            </div>
+            <span id="perm-err" class="infobar-note"></span>
+          </div>
+        </div>
+
         <div id="rec-banner" class="infobar" role="status" hidden>
           <span class="rec-dot" aria-hidden="true"></span>
           <div>

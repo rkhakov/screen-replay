@@ -10,6 +10,18 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
+/// Capture could not start because the OS denied screen recording access.
+#[derive(Debug)]
+pub struct PermissionDenied;
+
+impl std::fmt::Display for PermissionDenied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("screen recording permission denied")
+    }
+}
+
+impl std::error::Error for PermissionDenied {}
+
 /// Window handle (HWND).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct WindowId(pub isize);

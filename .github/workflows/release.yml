@@ -1,0 +1,154 @@
+name: Release
+
+# Builds the Windows installer and the universal macOS .dmg and publishes them
+# as a GitHub Release. Start it by pushing a version tag that matches
+# "version" in app/src-tauri/tauri.conf.json and app/src-tauri/Cargo.toml, e.g.:
+#   git tag v0.1.0 && git push origin v0.1.0
+# Run by hand (workflow_dispatch) on a branch, it builds both installers as a
+# dry run and keeps them as workflow artifacts without publishing anything.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # install-action has no manifest for tauri-cli, so it installs this exact
+  # version with cargo-binstall (a prebuilt binary, else a source build).
+  TAURI_CLI_VERSION: "2.13.0"
+
+# Never two runs for the same tag at once; a running release is not cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: tag matches the app version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare the tag with tauri.conf.json and Cargo.toml
+        shell: bash
+        run: |
+          set -euo pipefail
+          conf="$(jq -r .version app/src-tauri/tauri.conf.json)"
+          crate="$(sed -n 's/^version *= *"\(.*\)"/\1/p' app/src-tauri/Cargo.toml | head -n1)"
+          echo "tauri.conf.json: $conf, Cargo.toml: $crate, ref: $GITHUB_REF_TYPE $GITHUB_REF_NAME"
+          if [ "$conf" != "$crate" ]; then
+            echo "::error::tauri.conf.json ($conf) and app/src-tauri/Cargo.toml ($crate) disagree"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "v$conf" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $conf"
+            exit 1
+          fi
+
+  check:
+    name: check (${{ matrix.os }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  bundle-macos:
+    name: bundle (macOS universal)
+    needs: check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli@${{ env.TAURI_CLI_VERSION }}
+      - name: Build universal bundle
+        env:
+          CI: "true"
+        run: cargo tauri build --target universal-apple-darwin
+      - name: Verify the binary is universal
+        run: |
+          set -euo pipefail
+          dir="target/universal-apple-darwin/release/bundle/macos/Screen Replay.app/Contents/MacOS"
+          for bin in "$dir"/*; do
+            archs="$(lipo -archs "$bin")"
+            echo "$bin: $archs"
+            case " $archs " in *" x86_64 "*) ;; *) echo "missing x86_64"; exit 1;; esac
+            case " $archs " in *" arm64 "*) ;; *) echo "missing arm64"; exit 1;; esac
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  bundle-windows:
+    name: bundle (Windows installer)
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli@${{ env.TAURI_CLI_VERSION }}
+      - run: cargo tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish release
+    needs: [bundle-macos, bundle-windows]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Name the files without spaces
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          for f in *; do
+            n="${f// /-}"
+            if [ "$f" != "$n" ]; then mv -- "$f" "$n"; fi
+          done
+          ls -l
+      - name: Create the GitHub Release, or update its files on a re-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Screen Replay $GITHUB_REF_NAME" \
+              --generate-notes \
+              --notes "Windows: run the *-setup.exe installer. macOS (14 or later, Apple Silicon and Intel): open the .dmg and drag Screen Replay to Applications; the app is not notarized, so see \"For friends\" in the README for the first launch."
+          fi
