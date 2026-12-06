@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Settings window and region picker: app commands and events only.",
+  "windows": ["main", "region"],
+  "permissions": ["core:default"]
+}

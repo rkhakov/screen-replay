@@ -14,12 +14,14 @@
         "width": 720,
         "height": 640,
         "visible": false,
-        "skipTaskbar": true
+        "skipTaskbar": true,
+        "center": true
       }
     ],
     "security": {
-      "csp": null
-    }
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src ipc: http://ipc.localhost"
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": false,

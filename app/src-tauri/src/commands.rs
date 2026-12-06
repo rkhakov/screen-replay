@@ -1,0 +1,606 @@
+//! Tauri commands of the settings window (`ui/index.html`) and the region
+//! picker overlay (`ui/region.html`).
+use crate::hotkeys::{self, HotkeyStatus};
+use crate::state::{lock, sanitize, AppState, RegionPick};
+use serde::{Deserialize, Serialize};
+use sr_core::{
+    buffer_memory_estimate_bytes, match_window, suggest_title_part, Command, MatchResult,
+    MonitorInfo, Rect, Settings, SettingsError, WindowInfo, WindowSystem,
+};
+use sr_win::WinWindowSystem;
+use std::path::PathBuf;
+use std::str::FromStr;
+use std::sync::atomic::Ordering;
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder,
+};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_global_shortcut::Shortcut;
+use tokio::sync::oneshot;
+
+pub const REGION_WINDOW: &str = "region";
+/// Event: `bool`, whether a recording (or its tail) is running.
+pub const EV_REC_STATE: &str = "rec-state";
+/// Event: `Option<PresetId>`, the active preset changed outside the window.
+pub const EV_ACTIVE_PRESET: &str = "active-preset";
+/// Event: the settings window was opened (the page reloads its data).
+pub const EV_WINDOW_SHOWN: &str = "settings-shown";
+
+const RECORDING_MSG: &str = "Нельзя менять настройки во время записи";
+/// Smallest region side, physical pixels (minimum output frame).
+const MIN_REGION: u32 = 64;
+/// Used for the memory estimate when no monitor is reported.
+const FALLBACK_SIZE: (u32, u32) = (1920, 1080);
+
+/// A validation error tagged with the settings field it belongs to:
+/// `pre_roll`, `post_roll`, `fps` or `hotkeys`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FieldError {
+    pub field: &'static str,
+    pub message: String,
+}
+
+/// Why `save_settings` refused: a general `message`, or field errors.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SaveError {
+    pub message: Option<String>,
+    pub fields: Vec<FieldError>,
+}
+
+impl SaveError {
+    fn message(m: impl Into<String>) -> Self {
+        Self {
+            message: Some(m.into()),
+            fields: Vec::new(),
+        }
+    }
+}
+
+/// An open window for the "+ Окно" picker.
+#[derive(Debug, Clone, Serialize)]
+pub struct WindowEntry {
+    #[serde(flatten)]
+    pub info: WindowInfo,
+    /// Title part proposed for the preset (`suggest_title_part`).
+    pub suggested_title: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MonitorEntry {
+    pub device_name: String,
+    pub width: u32,
+    pub height: u32,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// A rectangle in CSS pixels of the region overlay window.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct CssRect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+// ---- pure helpers ----
+
+fn field_of(e: &SettingsError) -> &'static str {
+    match e {
+        SettingsError::PreRollOutOfRange => "pre_roll",
+        SettingsError::PostRollOutOfRange => "post_roll",
+        SettingsError::FpsOutOfRange => "fps",
+        SettingsError::DuplicateHotkeys | SettingsError::EmptyHotkey => "hotkeys",
+    }
+}
+
+/// All validation errors of `s`, each tagged with its field. Besides
+/// [`Settings::validate`], hotkeys spelled differently but meaning the same
+/// keys ("Ctrl+F9" / "Control+F9") count as duplicates.
+pub fn field_errors(s: &Settings) -> Vec<FieldError> {
+    let mut errors: Vec<FieldError> = sanitize(s.clone())
+        .1
+        .iter()
+        .map(|e| FieldError {
+            field: field_of(e),
+            message: e.to_string(),
+        })
+        .collect();
+    if errors.iter().all(|e| e.field != "hotkeys") {
+        let h = &s.hotkeys;
+        let parsed: Vec<Shortcut> = [&h.start, &h.stop, &h.next_preset]
+            .into_iter()
+            .filter_map(|k| Shortcut::from_str(k).ok())
+            .collect();
+        let dup = parsed
+            .iter()
+            .enumerate()
+            .any(|(i, a)| parsed[i + 1..].contains(a));
+        if dup {
+            errors.push(FieldError {
+                field: "hotkeys",
+                message: SettingsError::DuplicateHotkeys.to_string(),
+            });
+        }
+    }
+    errors
+}
+
+/// Makes `active_preset` point at an existing preset: kept if it does,
+/// otherwise the first preset (or none when there are no presets).
+pub fn fix_active_preset(s: &mut Settings) {
+    if s.active().is_none() {
+        s.active_preset = s.presets.first().map(|p| p.id);
+    }
+}
+
+/// Number of windows a preset with these fields would match right now.
+pub fn match_count(r: MatchResult) -> usize {
+    match r {
+        MatchResult::NotFound => 0,
+        MatchResult::Unique(_) => 1,
+        MatchResult::Ambiguous(n) => n,
+    }
+}
+
+/// Width and height of the largest monitor (by area).
+pub fn largest_monitor(monitors: &[MonitorInfo]) -> (u32, u32) {
+    monitors
+        .iter()
+        .max_by_key(|m| m.width as u64 * m.height as u64)
+        .map_or(FALLBACK_SIZE, |m| (m.width, m.height))
+}
+
+/// Converts a rectangle in CSS pixels of the overlay (which covers exactly
+/// the monitor) to physical pixels relative to the monitor's top-left,
+/// clamped to the monitor. `None` when smaller than 64×64 or `dpr` is bad.
+pub fn css_to_physical(css: CssRect, dpr: f64, mon_w: u32, mon_h: u32) -> Option<Rect> {
+    let finite = [css.x, css.y, css.w, css.h, dpr]
+        .iter()
+        .all(|v| v.is_finite());
+    if !finite || dpr <= 0.0 {
+        return None;
+    }
+    // Scaled and clamped edge, as a pixel index 0..=max.
+    let edge = |v: f64, max: u32| (v * dpr).round().clamp(0.0, max as f64) as u32;
+    let (x0, x1) = (css.x.min(css.x + css.w), css.x.max(css.x + css.w));
+    let (y0, y1) = (css.y.min(css.y + css.h), css.y.max(css.y + css.h));
+    let (left, right) = (edge(x0, mon_w), edge(x1, mon_w));
+    let (top, bottom) = (edge(y0, mon_h), edge(y1, mon_h));
+    let (w, h) = (right - left, bottom - top);
+    (w >= MIN_REGION && h >= MIN_REGION).then_some(Rect {
+        x: left as i32,
+        y: top as i32,
+        w,
+        h,
+    })
+}
+
+// ---- commands ----
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> Settings {
+    lock(&state.settings).clone()
+}
+
+#[tauri::command]
+pub fn get_hotkey_status(state: State<'_, AppState>) -> HotkeyStatus {
+    lock(&state.hotkey_status).clone()
+}
+
+/// Whether a recording (or its tail) is running.
+#[tauri::command]
+pub fn get_state(state: State<'_, AppState>) -> bool {
+    state.recording.load(Ordering::SeqCst)
+}
+
+/// Validates and applies new settings. Returns the hotkeys that could not be
+/// registered.
+#[tauri::command]
+pub fn save_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    s: Settings,
+) -> Result<HotkeyStatus, SaveError> {
+    let mut s = s;
+    if state.recording.load(Ordering::SeqCst) {
+        return Err(SaveError::message(RECORDING_MSG));
+    }
+    let fields = field_errors(&s);
+    if !fields.is_empty() {
+        return Err(SaveError {
+            message: None,
+            fields,
+        });
+    }
+    fix_active_preset(&mut s);
+    s.save(&state.settings_path)
+        .map_err(|e| SaveError::message(format!("Не удалось сохранить настройки: {e}")))?;
+    *lock(&state.settings) = s.clone();
+    let _ = state.tx.send(Command::SettingsChanged(s.clone()));
+    let status = hotkeys::apply(&app, &s.hotkeys);
+    *lock(&state.hotkey_status) = status.clone();
+    crate::apply_autostart(&app, s.autostart);
+    crate::tray::refresh(&app);
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn list_windows() -> Vec<WindowEntry> {
+    WinWindowSystem
+        .list_windows()
+        .into_iter()
+        .map(|info| WindowEntry {
+            suggested_title: suggest_title_part(&info.title),
+            info,
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn count_matches(exe: String, title: String) -> usize {
+    match_count(match_window(&exe, &title, &WinWindowSystem.list_windows()))
+}
+
+#[tauri::command]
+pub fn list_monitors() -> Vec<MonitorEntry> {
+    WinWindowSystem
+        .monitors()
+        .into_iter()
+        .map(|m| MonitorEntry {
+            device_name: m.device_name,
+            width: m.width,
+            height: m.height,
+            x: m.x,
+            y: m.y,
+        })
+        .collect()
+}
+
+/// Approximate pre-roll buffer size in bytes, for the largest monitor.
+#[tauri::command]
+pub fn memory_estimate(fps: u32, pre_secs: u32) -> u64 {
+    let (w, h) = largest_monitor(&WinWindowSystem.monitors());
+    buffer_memory_estimate_bytes(w, h, fps, pre_secs)
+}
+
+#[tauri::command]
+pub async fn pick_folder(app: AppHandle) -> Option<PathBuf> {
+    let (tx, rx) = oneshot::channel();
+    let mut dialog = app.dialog().file().set_title("Папка для записей");
+    if let Some(st) = app.try_state::<AppState>() {
+        let dir = lock(&st.settings).output_dir.clone();
+        if dir.is_dir() {
+            dialog = dialog.set_directory(dir);
+        }
+    }
+    if let Some(w) = app.get_webview_window(crate::MAIN_WINDOW) {
+        dialog = dialog.set_parent(&w);
+    }
+    dialog.pick_folder(move |p| {
+        let _ = tx.send(p);
+    });
+    rx.await.ok().flatten().and_then(|p| p.into_path().ok())
+}
+
+/// Opens the region overlay on monitor `device_name` and waits for the user:
+/// the selected rectangle (physical pixels, relative to the monitor), or
+/// `None` when cancelled.
+#[tauri::command]
+pub async fn pick_region(app: AppHandle, device_name: String) -> Result<Option<Rect>, String> {
+    let mon = WinWindowSystem
+        .monitors()
+        .into_iter()
+        .find(|m| m.device_name == device_name)
+        .ok_or_else(|| "Монитор не найден".to_string())?;
+    let st = app.state::<AppState>();
+    let (tx, rx) = oneshot::channel();
+    {
+        let mut pick = lock(&st.region_pick);
+        if pick.is_some() {
+            return Err("Выбор области уже открыт".into());
+        }
+        *pick = Some(RegionPick {
+            tx,
+            width: mon.width,
+            height: mon.height,
+        });
+    }
+    let built =
+        WebviewWindowBuilder::new(&app, REGION_WINDOW, WebviewUrl::App("region.html".into()))
+            .title("Выбор области")
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .visible(false)
+            .build();
+    let win = match built {
+        Ok(w) => w,
+        Err(e) => {
+            lock(&st.region_pick).take();
+            return Err(format!("Не удалось открыть выбор области: {e}"));
+        }
+    };
+    // Position first: moving onto a monitor with another DPI may rescale the
+    // window, so the size is set once it is there.
+    let _ = win.set_position(PhysicalPosition::new(mon.x, mon.y));
+    let _ = win.set_size(PhysicalSize::new(mon.width, mon.height));
+    // The settings window is hidden so the area under it can be selected.
+    let main = app
+        .get_webview_window(crate::MAIN_WINDOW)
+        .filter(|m| m.is_visible().unwrap_or(false));
+    if let Some(m) = &main {
+        let _ = m.hide();
+    }
+    let _ = win.show();
+    let _ = win.set_focus();
+
+    let result = rx.await.unwrap_or(None);
+
+    let _ = win.destroy();
+    if let Some(m) = &main {
+        let _ = m.show();
+        let _ = m.set_focus();
+    }
+    Ok(result)
+}
+
+/// Called by the overlay: `rect` in CSS pixels, or `None` to cancel. Returns
+/// `false` when the rectangle is too small (the overlay stays open).
+#[tauri::command]
+pub fn region_done(state: State<'_, AppState>, rect: Option<CssRect>, dpr: f64) -> bool {
+    let mut pick = lock(&state.region_pick);
+    let Some(p) = pick.as_ref() else {
+        return true;
+    };
+    let answer = match rect {
+        None => None,
+        Some(css) => match css_to_physical(css, dpr, p.width, p.height) {
+            Some(r) => Some(r),
+            None => return false,
+        },
+    };
+    if let Some(p) = pick.take() {
+        let _ = p.tx.send(answer);
+    }
+    true
+}
+
+/// The overlay window went away (e.g. Alt+F4): cancels a pending pick.
+pub fn region_closed(app: &AppHandle) {
+    if let Some(st) = app.try_state::<AppState>() {
+        if let Some(p) = lock(&st.region_pick).take() {
+            let _ = p.tx.send(None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sr_core::{Preset, PresetTarget, WindowId};
+
+    fn field_names(s: &Settings) -> Vec<&'static str> {
+        field_errors(s).iter().map(|e| e.field).collect()
+    }
+
+    #[test]
+    fn valid_settings_have_no_field_errors() {
+        assert!(field_errors(&Settings::default()).is_empty());
+    }
+
+    #[test]
+    fn every_error_is_tagged_with_its_field() {
+        let s = Settings {
+            pre_roll_secs: 301,
+            post_roll_secs: 400,
+            fps: 0,
+            ..Settings::default()
+        };
+        let errors = field_errors(&s);
+        assert_eq!(
+            errors,
+            vec![
+                FieldError {
+                    field: "pre_roll",
+                    message: SettingsError::PreRollOutOfRange.to_string()
+                },
+                FieldError {
+                    field: "post_roll",
+                    message: SettingsError::PostRollOutOfRange.to_string()
+                },
+                FieldError {
+                    field: "fps",
+                    message: SettingsError::FpsOutOfRange.to_string()
+                },
+            ]
+        );
+
+        let mut s = Settings::default();
+        s.hotkeys.stop = s.hotkeys.start.clone();
+        assert_eq!(field_names(&s), ["hotkeys"]);
+        let mut s = Settings::default();
+        s.hotkeys.stop = "".into();
+        assert_eq!(
+            field_errors(&s)[0].message,
+            "Сочетание клавиш не может быть пустым"
+        );
+    }
+
+    #[test]
+    fn same_keys_spelled_differently_are_duplicates() {
+        let mut s = Settings::default();
+        s.hotkeys.stop = "Shift+Control+F9".into();
+        assert_eq!(
+            field_errors(&s),
+            vec![FieldError {
+                field: "hotkeys",
+                message: SettingsError::DuplicateHotkeys.to_string()
+            }]
+        );
+        // Unparsable strings are not duplicates of anything here; they are
+        // reported by registration as invalid.
+        let mut s = Settings::default();
+        s.hotkeys.stop = "Ctrl+Nonsense".into();
+        s.hotkeys.next_preset = "Alt+Nonsense".into();
+        assert!(field_errors(&s).is_empty());
+    }
+
+    #[test]
+    fn save_error_serializes_for_the_ui() {
+        let e = SaveError {
+            message: None,
+            fields: vec![FieldError {
+                field: "fps",
+                message: "x".into(),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&e).unwrap(),
+            r#"{"message":null,"fields":[{"field":"fps","message":"x"}]}"#
+        );
+    }
+
+    fn monitor_preset() -> Preset {
+        Preset {
+            id: uuid::Uuid::new_v4(),
+            name: "m".into(),
+            target: PresetTarget::Monitor {
+                device_name: "d".into(),
+                width: 1,
+                height: 1,
+            },
+        }
+    }
+
+    #[test]
+    fn active_preset_fixed_to_existing() {
+        let (a, b) = (monitor_preset(), monitor_preset());
+        let mut s = Settings {
+            presets: vec![a.clone(), b.clone()],
+            active_preset: Some(b.id),
+            ..Settings::default()
+        };
+        fix_active_preset(&mut s);
+        assert_eq!(s.active_preset, Some(b.id));
+
+        s.active_preset = Some(uuid::Uuid::new_v4());
+        fix_active_preset(&mut s);
+        assert_eq!(s.active_preset, Some(a.id));
+
+        s.active_preset = None;
+        fix_active_preset(&mut s);
+        assert_eq!(s.active_preset, Some(a.id));
+
+        s.presets.clear();
+        fix_active_preset(&mut s);
+        assert_eq!(s.active_preset, None);
+    }
+
+    #[test]
+    fn match_count_per_result() {
+        assert_eq!(match_count(MatchResult::NotFound), 0);
+        assert_eq!(match_count(MatchResult::Unique(WindowId(5))), 1);
+        assert_eq!(match_count(MatchResult::Ambiguous(3)), 3);
+    }
+
+    fn mon(w: u32, h: u32) -> MonitorInfo {
+        MonitorInfo {
+            device_name: "d".into(),
+            width: w,
+            height: h,
+            x: 0,
+            y: 0,
+        }
+    }
+
+    #[test]
+    fn largest_monitor_by_area() {
+        assert_eq!(
+            largest_monitor(&[mon(1920, 1080), mon(2560, 1440), mon(3440, 900)]),
+            (2560, 1440)
+        );
+        assert_eq!(largest_monitor(&[]), FALLBACK_SIZE);
+    }
+
+    fn css(x: f64, y: f64, w: f64, h: f64) -> CssRect {
+        CssRect { x, y, w, h }
+    }
+
+    #[test]
+    fn css_rect_scaled_to_physical() {
+        assert_eq!(
+            css_to_physical(css(10.0, 20.0, 100.0, 50.0), 1.5, 2560, 1440),
+            Some(Rect {
+                x: 15,
+                y: 30,
+                w: 150,
+                h: 75
+            })
+        );
+        assert_eq!(
+            css_to_physical(css(0.0, 0.0, 64.0, 64.0), 1.0, 1920, 1080),
+            Some(Rect {
+                x: 0,
+                y: 0,
+                w: 64,
+                h: 64
+            })
+        );
+    }
+
+    #[test]
+    fn css_rect_normalized_and_clamped() {
+        // Dragged up-left and past the monitor edges.
+        assert_eq!(
+            css_to_physical(css(1000.0, 600.0, -1100.0, -700.0), 2.0, 1920, 1080),
+            Some(Rect {
+                x: 0,
+                y: 0,
+                w: 1920,
+                h: 1080
+            })
+        );
+        assert_eq!(
+            css_to_physical(css(900.0, 500.0, 200.0, 200.0), 2.0, 1920, 1080),
+            Some(Rect {
+                x: 1800,
+                y: 1000,
+                w: 120,
+                h: 80
+            })
+        );
+    }
+
+    #[test]
+    fn small_or_bad_rect_rejected() {
+        assert_eq!(
+            css_to_physical(css(0.0, 0.0, 63.0, 100.0), 1.0, 1920, 1080),
+            None
+        );
+        assert_eq!(
+            css_to_physical(css(0.0, 0.0, 100.0, 40.0), 1.5, 1920, 1080),
+            None
+        );
+        // Mostly outside the monitor: what is left is too small.
+        assert_eq!(
+            css_to_physical(css(1900.0, 0.0, 300.0, 300.0), 1.0, 1920, 1080),
+            None
+        );
+        assert_eq!(
+            css_to_physical(css(0.0, 0.0, 100.0, 100.0), 0.0, 1920, 1080),
+            None
+        );
+        assert_eq!(
+            css_to_physical(css(0.0, 0.0, 100.0, 100.0), f64::NAN, 1920, 1080),
+            None
+        );
+        assert_eq!(
+            css_to_physical(css(f64::NAN, 0.0, 100.0, 100.0), 1.0, 1920, 1080),
+            None
+        );
+    }
+}

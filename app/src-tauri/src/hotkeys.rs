@@ -1,33 +1,56 @@
 //! Global hotkeys (tauri-plugin-global-shortcut).
 use crate::state::{lock, AppState};
+use serde::Serialize;
 use sr_core::{Command, Hotkeys};
 use std::str::FromStr;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
 
-/// Unregisters all hotkeys of this app and registers `h`. Returns the hotkey
-/// strings that could not be parsed or registered (e.g. taken by another
-/// program).
-pub fn apply(app: &AppHandle, h: &Hotkeys) -> Result<(), Vec<String>> {
+/// Hotkeys that failed to register, by reason. Strings as in the settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct HotkeyStatus {
+    /// Not a valid shortcut ("Неверное сочетание").
+    pub invalid: Vec<String>,
+    /// Valid, but registration failed — taken by another program.
+    pub busy: Vec<String>,
+}
+
+/// Unregisters all hotkeys of this app and registers `h`.
+pub fn apply(app: &AppHandle, h: &Hotkeys) -> HotkeyStatus {
     let gs = app.global_shortcut();
     if let Err(e) = gs.unregister_all() {
         eprintln!("screen-record: unregister hotkeys: {e}");
     }
-    let mut failed = Vec::new();
+    let status = register_all(h, |sc| {
+        gs.register(sc).map_err(|e| {
+            eprintln!("screen-record: hotkey {sc}: {e}");
+            e.to_string()
+        })
+    });
+    for keys in &status.invalid {
+        eprintln!("screen-record: hotkey {keys}: not a valid shortcut");
+    }
+    status
+}
+
+/// Parses each of `h` and passes it to `register`; sorts the failures into
+/// unparsable and busy (registration error).
+pub fn register_all(
+    h: &Hotkeys,
+    mut register: impl FnMut(Shortcut) -> Result<(), String>,
+) -> HotkeyStatus {
+    let mut status = HotkeyStatus::default();
     for keys in [&h.start, &h.stop, &h.next_preset] {
-        let result = Shortcut::from_str(keys)
-            .map_err(|e| e.to_string())
-            .and_then(|sc| gs.register(sc).map_err(|e| e.to_string()));
-        if let Err(e) = result {
-            eprintln!("screen-record: hotkey {keys}: {e}");
-            failed.push(keys.clone());
+        match Shortcut::from_str(keys) {
+            Err(_) => status.invalid.push(keys.clone()),
+            Ok(sc) => {
+                if register(sc).is_err() {
+                    status.busy.push(keys.clone());
+                }
+            }
         }
     }
-    if failed.is_empty() {
-        Ok(())
-    } else {
-        Err(failed)
-    }
+    status
 }
 
 /// Plugin handler: sends the engine command of a pressed hotkey.
@@ -95,5 +118,34 @@ mod tests {
             command_for(&h, &sc("Ctrl+Shift+F10")),
             Some(Command::Stop)
         ));
+    }
+
+    #[test]
+    fn register_all_sorts_invalid_and_busy() {
+        let h = Hotkeys {
+            start: "Ctrl+Nonsense".into(),
+            stop: "Ctrl+Shift+F10".into(),
+            next_preset: "Ctrl+Shift+F11".into(),
+        };
+        let mut seen = Vec::new();
+        let status = register_all(&h, |s| {
+            seen.push(s);
+            if s == sc("Ctrl+Shift+F11") {
+                Err("HotKey already registered".into())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(
+            status,
+            HotkeyStatus {
+                invalid: vec!["Ctrl+Nonsense".into()],
+                busy: vec!["Ctrl+Shift+F11".into()],
+            }
+        );
+        assert_eq!(seen, [sc("Ctrl+Shift+F10"), sc("Ctrl+Shift+F11")]);
+
+        let ok = register_all(&Hotkeys::default(), |_| Ok(()));
+        assert_eq!(ok, HotkeyStatus::default());
     }
 }

@@ -3,6 +3,7 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod commands;
 mod hotkeys;
 mod state;
 mod tray;
@@ -12,13 +13,13 @@ use sr_win::{create_encoder, watch_windows, ToastNotifier, WgcCapture, WinWindow
 use state::{lock, AppState};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 /// Toasts are shown under PowerShell's AppUserModelID until the installer
 /// registers our own (Task 16).
 const TOAST_APP_ID: &str = sr_win::POWERSHELL_APP_ID;
-const MAIN_WINDOW: &str = "main";
+pub const MAIN_WINDOW: &str = "main";
 
 fn main() {
     tauri::Builder::default()
@@ -35,16 +36,34 @@ fn main() {
                 .with_handler(hotkeys::on_shortcut)
                 .build(),
         )
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            commands::get_settings,
+            commands::get_hotkey_status,
+            commands::get_state,
+            commands::save_settings,
+            commands::list_windows,
+            commands::count_matches,
+            commands::list_monitors,
+            commands::memory_estimate,
+            commands::pick_folder,
+            commands::pick_region,
+            commands::region_done,
+        ])
         .setup(|app| {
             setup(app.handle())?;
             Ok(())
         })
-        .on_window_event(|window, ev| {
+        .on_window_event(|window, ev| match ev {
             // The settings window only hides; the app lives in the tray.
-            if let WindowEvent::CloseRequested { api, .. } = ev {
+            WindowEvent::CloseRequested { api, .. } if window.label() == MAIN_WINDOW => {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            WindowEvent::Destroyed if window.label() == commands::REGION_WINDOW => {
+                commands::region_closed(window.app_handle())
+            }
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building the Tauri application")
@@ -80,8 +99,10 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         on_state: {
             let (app, recording, rec_state) = (app.clone(), recording.clone(), rec_state.clone());
             Box::new(move |st| {
-                recording.store(tray::is_recording(st), Ordering::SeqCst);
+                let is_recording = tray::is_recording(st);
+                recording.store(is_recording, Ordering::SeqCst);
                 *lock(&rec_state) = st;
+                let _ = app.emit(commands::EV_REC_STATE, is_recording);
                 let h = app.clone();
                 let _ = app.run_on_main_thread(move || tray::refresh(&h));
             })
@@ -117,30 +138,42 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         rec_state,
         engine: Mutex::new(Some(engine)),
         watcher: Mutex::new(watcher),
+        hotkey_status: Mutex::new(Default::default()),
+        region_pick: Mutex::new(None),
     });
 
     tray::create(app)?;
     apply_autostart(app, settings.autostart);
-    if let Err(failed) = hotkeys::apply(app, &settings.hotkeys) {
-        notifier.notify(&Notice::HotkeyBusy(failed.join(", ")));
+    let status = hotkeys::apply(app, &settings.hotkeys);
+    // Unparsable ones (only from a hand-edited file) are shown in the
+    // settings window, not toasted as "busy".
+    if !status.busy.is_empty() {
+        notifier.notify(&Notice::HotkeyBusy(status.busy.join(", ")));
     }
+    *lock(&app.state::<AppState>().hotkey_status) = status;
     Ok(())
 }
 
-/// The engine switched the active preset: persist and show it.
-fn settings_changed_by_engine(app: &AppHandle, s: sr_core::Settings) {
+/// The engine switched the active preset: take it over, persist and show it.
+fn settings_changed_by_engine(app: &AppHandle, engine: sr_core::Settings) {
     let Some(st) = app.try_state::<AppState>() else {
         return;
     };
-    if let Err(e) = s.save(&st.settings_path) {
-        eprintln!("screen-record: save settings: {e}");
+    let merged = {
+        let mut s = lock(&st.settings);
+        state::merge_active_preset(&mut s, &engine).then(|| s.clone())
+    };
+    if let Some(s) = merged {
+        if let Err(e) = s.save(&st.settings_path) {
+            eprintln!("screen-record: save settings: {e}");
+        }
+        let _ = app.emit(commands::EV_ACTIVE_PRESET, s.active_preset);
     }
-    *lock(&st.settings) = s;
     tray::refresh(app);
 }
 
 /// Registers or removes the autostart entry to match the settings.
-fn apply_autostart(app: &AppHandle, enabled: bool) {
+pub fn apply_autostart(app: &AppHandle, enabled: bool) {
     let al = app.autolaunch();
     let result = match (enabled, al.is_enabled()) {
         (true, Ok(false)) => al.enable(),
@@ -153,12 +186,17 @@ fn apply_autostart(app: &AppHandle, enabled: bool) {
     }
 }
 
-/// Shows and focuses the settings window.
+/// Shows and focuses the settings window. When it was hidden (closed), the
+/// page reloads its data; unsaved edits in an open window are kept.
 pub fn show_settings(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
+        let was_hidden = !w.is_visible().unwrap_or(false);
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        if was_hidden {
+            let _ = w.emit(commands::EV_WINDOW_SHOWN, ());
+        }
     }
 }
 

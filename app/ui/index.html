@@ -3,8 +3,123 @@
 <head>
   <meta charset="utf-8">
   <title>Screen Record — настройки</title>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <p>Настройки появятся здесь.</p>
+  <main>
+    <div id="rec-banner" class="banner" hidden>Идёт запись — изменения недоступны до её окончания</div>
+
+    <section>
+      <div class="row">
+        <h2>Пресеты</h2>
+        <span class="spacer"></span>
+        <button id="add-window" class="lockable">+ Окно</button>
+        <button id="add-region" class="lockable">+ Область</button>
+        <button id="add-monitor" class="lockable">+ Монитор</button>
+      </div>
+      <ul id="presets" class="presets"></ul>
+      <p id="presets-empty" class="muted" hidden>Пресетов пока нет — добавьте окно, область или монитор.</p>
+    </section>
+
+    <section class="form">
+      <div class="row">
+        <label for="pre">Запас до:</label>
+        <input id="pre" type="number" min="0" max="300" step="1"> с
+        <label for="post" class="gap">после:</label>
+        <input id="post" type="number" min="0" max="300" step="1"> с
+        <span id="mem" class="muted gap"></span>
+      </div>
+      <div class="err" data-field="pre_roll"></div>
+      <div class="err" data-field="post_roll"></div>
+
+      <div class="row">
+        <label for="fps">Кадров/с:</label>
+        <input id="fps" type="number" min="1" max="60" step="1">
+        <label class="gap"><input id="cursor" type="checkbox"> Записывать курсор</label>
+      </div>
+      <div class="err" data-field="fps"></div>
+
+      <div class="row">
+        <span>Папка:</span>
+        <span id="dir" class="path"></span>
+        <button id="pick-dir">Выбрать…</button>
+      </div>
+
+      <div class="row hotkeys">
+        <span>Хоткеи:</span>
+        <label for="hk-start">старт</label>
+        <span class="hk"><input id="hk-start" class="hotkey" readonly><span class="hk-warn" data-for="hk-start"></span></span>
+        <label for="hk-stop">стоп</label>
+        <span class="hk"><input id="hk-stop" class="hotkey" readonly><span class="hk-warn" data-for="hk-stop"></span></span>
+        <label for="hk-next">след. пресет</label>
+        <span class="hk"><input id="hk-next" class="hotkey" readonly><span class="hk-warn" data-for="hk-next"></span></span>
+      </div>
+      <div class="err" data-field="hotkeys"></div>
+    </section>
+
+    <div class="row footer">
+      <label><input id="autostart" type="checkbox"> Запускать вместе с Windows</label>
+      <span class="spacer"></span>
+      <span id="status" class="status"></span>
+      <button id="save" class="primary">Сохранить</button>
+    </div>
+  </main>
+
+  <dialog id="editor">
+    <form id="editor-form" method="dialog">
+      <h3 id="ed-title"></h3>
+
+      <div id="ed-windows" class="ed-part" hidden>
+        <div class="row">
+          <span>Открытые окна</span>
+          <span class="spacer"></span>
+          <button type="button" id="ed-refresh">Обновить</button>
+        </div>
+        <ul id="ed-window-list" class="window-list"></ul>
+      </div>
+
+      <div class="row">
+        <label for="ed-name">Название пресета</label>
+        <input id="ed-name" class="wide">
+      </div>
+
+      <div id="ed-window-fields" class="ed-part" hidden>
+        <div class="row">
+          <label for="ed-exe">Программа</label>
+          <input id="ed-exe" class="wide" readonly>
+        </div>
+        <div class="row">
+          <label for="ed-title-part">Часть заголовка</label>
+          <input id="ed-title-part" class="wide">
+        </div>
+        <div id="ed-count" class="muted"></div>
+      </div>
+
+      <div id="ed-monitor-fields" class="ed-part" hidden>
+        <div class="row">
+          <label for="ed-monitor">Монитор</label>
+          <select id="ed-monitor" class="wide"></select>
+        </div>
+      </div>
+
+      <div id="ed-region-fields" class="ed-part" hidden>
+        <div class="row">
+          <span>Область:</span>
+          <span id="ed-rect" class="muted"></span>
+          <span class="spacer"></span>
+          <button type="button" id="ed-pick-region">Выделить область…</button>
+        </div>
+      </div>
+
+      <div id="ed-error" class="err"></div>
+      <div class="row footer">
+        <span class="spacer"></span>
+        <button type="button" id="ed-cancel">Отмена</button>
+        <button type="submit" id="ed-ok" class="primary">ОК</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="settings.js"></script>
 </body>
 </html>

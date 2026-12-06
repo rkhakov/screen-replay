@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 const TRAY_ID: &str = "main";
 const START: &str = "start";
@@ -190,6 +190,7 @@ fn select_preset(app: &AppHandle, st: &AppState, id: PresetId) {
             if let Err(e) = s.save(&st.settings_path) {
                 eprintln!("screen-record: save settings: {e}");
             }
+            let _ = app.emit(crate::commands::EV_ACTIVE_PRESET, s.active_preset);
             let _ = st.tx.send(Command::SettingsChanged(s));
         }
     }
