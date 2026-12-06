@@ -652,6 +652,7 @@ select option { background: var(--card); color: var(--fg); }
   overflow: hidden;
 }
 .dialog.narrow { width: min(440px, calc(100vw - 48px)); }
+.dialog.wide { width: min(780px, calc(100vw - 48px)); }
 .dialog[open] { animation: pop 0.18s cubic-bezier(0, 0, 0, 1); }
 .dialog::backdrop { background: var(--backdrop); }
 @keyframes pop { from { opacity: 0; transform: scale(1.04); } }
@@ -678,30 +679,61 @@ select option { background: var(--card); color: var(--fg); }
 .count.good { color: var(--good); }
 .count.bad { color: var(--bad); }
 
-.window-list {
+/* Window picker: Alt+Tab-like cards in a fixed-height scroll area of about
+   three rows (less when the window is short), so the dialog never grows
+   with the window count. */
+.window-grid {
   list-style: none;
   margin: 0;
-  padding: 4px;
-  height: 196px;
+  padding: 6px;
+  height: clamp(220px, calc(100vh - 440px), 440px);
   overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 6px;
   border: 1px solid var(--ctl-border);
   border-radius: 4px;
   background: var(--input);
 }
-.window-list li {
-  display: grid;
-  grid-template-columns: 136px 1fr;
-  gap: 12px;
-  padding: 6px 8px;
-  border-radius: 4px;
+.win-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px;
+  border-radius: 6px;
   cursor: default;
+  transition: background 0.12s;
 }
-.window-list li:hover { background: var(--subtle-hover); }
-.window-list li.selected { background: var(--selection); }
-.window-list li.selected .exe { color: var(--accent); }
-.window-list li.none { display: block; color: var(--fg2); }
-.window-list .exe { color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.window-list .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.win-card:hover { background: var(--subtle-hover); }
+.win-card.selected {
+  background: var(--selection);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.win-card .thumb {
+  display: grid;
+  place-items: center;
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--subtle-hover);
+  color: var(--fg3);
+}
+.win-card .shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; animation: fade 0.15s ease-out; }
+.win-card .big { display: flex; flex-direction: column; align-items: center; gap: 4px; animation: fade 0.15s ease-out; }
+.win-card .big-ic { width: 48px; height: 48px; }
+.win-card .note { font-size: 12px; line-height: 16px; color: var(--fg2); }
+.win-card .ph { width: 40px; height: 40px; stroke-width: 1; }
+.win-card .cap { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 20px; }
+.win-card .app-ic { width: 16px; height: 16px; flex: none; color: var(--fg2); }
+.win-card .exe { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.win-card.selected .exe { color: var(--accent); }
+.win-card .title { flex: 1; min-width: 0; color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.window-grid .none { grid-column: 1 / -1; padding: 6px 8px; color: var(--fg2); }
+@keyframes fade { from { opacity: 0; } }
 
 .region-box {
   display: flex;

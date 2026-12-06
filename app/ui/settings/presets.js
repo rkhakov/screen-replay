@@ -164,6 +164,7 @@ const Editor = (() => {
     setCount('', '');
     $('ed-name').value = preset ? preset.name : '';
     $('ed-windows').hidden = kind !== 'window';
+    $('editor').classList.toggle('wide', kind === 'window'); // room for the card grid
     $('ed-window-fields').hidden = kind !== 'window';
     $('ed-monitor-fields').hidden = kind === 'window';
     $('ed-region-fields').hidden = kind !== 'region';
@@ -228,34 +229,103 @@ const Editor = (() => {
     $('ed-name').value = state.kind === 'monitor' ? `Монитор${n}` : `Область${n}`;
   }
 
+  // Each load bumps the generation; snapshot results of an older one (a
+  // newer «Обновить», or the editor closed) are dropped.
+  let listGen = 0;
+  const SHOTS_IN_FLIGHT = 3;
+
   async function loadWindowList() {
+    const gen = ++listGen;
     const list = $('ed-window-list');
     list.textContent = '';
     const windows = await invoke('list_windows');
+    if (gen !== listGen) return;
     if (!windows.length) list.append(el('li', 'none', 'Нет открытых окон'));
-    for (const w of windows) {
-      const li = el('li');
-      li.tabIndex = 0;
-      li.append(el('span', 'exe', w.exe_name), el('span', 'title', w.title));
-      li.title = `${w.exe_name} — ${w.title}`;
-      if (state.exe && w.exe_name === state.exe) li.classList.add('selected');
-      const choose = () => {
-        list.querySelectorAll('li').forEach((x) => x.classList.remove('selected'));
-        li.classList.add('selected');
-        state.exe = w.exe_name;
-        $('ed-exe').value = w.exe_name;
-        $('ed-title-part').value = w.suggested_title;
-        if (state.autoName) $('ed-name').value = w.suggested_title || w.exe_name;
-        updateCount();
-      };
-      li.addEventListener('click', choose);
-      li.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          choose();
-        }
-      });
+    const cards = windows.map((w) => {
+      const li = windowCard(w, list);
       list.append(li);
+      return { w, li };
+    });
+    // At most SHOTS_IN_FLIGHT snapshot requests at a time, in list order.
+    let next = 0;
+    const worker = async () => {
+      while (next < cards.length && gen === listGen) {
+        const { w, li } = cards[next++];
+        let shot = null;
+        try {
+          shot = await invoke('window_thumbnail', { id: w.id });
+        } catch {
+          shot = null; // keep the placeholder; the card stays selectable
+        }
+        if (gen !== listGen) return;
+        showShot(li, shot);
+      }
+    };
+    for (let i = 0; i < SHOTS_IN_FLIGHT; i++) worker();
+  }
+
+  function dropWindowList() {
+    listGen++;
+    $('ed-window-list').textContent = ''; // snapshots live only while shown
+  }
+
+  function windowCard(w, list) {
+    const li = el('li', 'win-card');
+    li.tabIndex = 0;
+    li.setAttribute('role', 'option');
+    li.title = `${w.exe_name} — ${w.title}`;
+    const thumb = el('div', 'thumb');
+    thumb.append(icon('window', 'ph'));
+    const cap = el('div', 'cap');
+    cap.append(icon('window', 'app-ic'), el('span', 'exe', w.exe_name), el('span', 'title', w.title));
+    li.append(thumb, cap);
+    const selected = Boolean(state.exe) && w.exe_name === state.exe;
+    li.classList.toggle('selected', selected);
+    li.setAttribute('aria-selected', String(selected));
+    const choose = () => {
+      list.querySelectorAll('li').forEach((x) => {
+        x.classList.remove('selected');
+        x.setAttribute('aria-selected', 'false');
+      });
+      li.classList.add('selected');
+      li.setAttribute('aria-selected', 'true');
+      state.exe = w.exe_name;
+      $('ed-exe').value = w.exe_name;
+      $('ed-title-part').value = w.suggested_title;
+      if (state.autoName) $('ed-name').value = w.suggested_title || w.exe_name;
+      updateCount();
+    };
+    li.addEventListener('click', choose);
+    li.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        choose();
+      }
+    });
+    return li;
+  }
+
+  function img(src, cls) {
+    const i = el('img', cls);
+    i.src = src;
+    i.alt = '';
+    i.draggable = false;
+    return i;
+  }
+
+  // Fills a card from a `window_thumbnail` result: the snapshot, else the
+  // large icon (with «Свёрнуто» for a minimized window), else the placeholder.
+  function showShot(li, shot) {
+    if (!shot) return; // the window is gone
+    if (shot.icon) li.querySelector('.app-ic').replaceWith(img(shot.icon, 'app-ic'));
+    const thumb = li.querySelector('.thumb');
+    if (shot.image) {
+      thumb.replaceChildren(img(shot.image, 'shot'));
+    } else if (shot.icon || shot.minimized) {
+      const big = el('div', 'big');
+      big.append(shot.icon ? img(shot.icon, 'big-ic') : icon('window', 'ph'));
+      if (shot.minimized) big.append(el('span', 'note', 'Свёрнуто'));
+      thumb.replaceChildren(big);
     }
   }
 
@@ -368,6 +438,7 @@ const Editor = (() => {
     });
     $('ed-pick-region').addEventListener('click', pickRegion);
     $('ed-cancel').addEventListener('click', close);
+    $('editor').addEventListener('close', dropWindowList);
     $('editor-form').addEventListener('submit', submit);
   }
 
