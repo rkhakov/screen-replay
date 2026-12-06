@@ -1,6 +1,7 @@
 //! Tauri commands of the settings window (`ui/index.html`) and the region
 //! picker overlay (`ui/region.html`).
 use crate::hotkeys::{self, HotkeyStatus};
+use crate::platform::{self, WindowSystemImpl};
 use crate::state::{lock, sanitize, AppState, RegionPick};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -11,7 +12,6 @@ use sr_core::{
     MatchResult, MonitorInfo, PresetTarget, Rect, Settings, SettingsError, Theme, WindowId,
     WindowInfo, WindowSystem,
 };
-use sr_win::WinWindowSystem;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -139,6 +139,8 @@ pub struct ThumbnailEntry {
 #[derive(Debug, Clone, Serialize)]
 pub struct MonitorEntry {
     pub device_name: String,
+    /// What the settings window shows for the monitor.
+    pub label: String,
     pub width: u32,
     pub height: u32,
     pub x: i32,
@@ -423,23 +425,18 @@ pub fn get_log_path(state: State<'_, AppState>) -> PathBuf {
     log_dir(&state).map_or_else(PathBuf::new, |d| crate::logfile::log_path(&d))
 }
 
-/// Opens the folder of the diagnostics log in Explorer, with the log selected
-/// when it exists.
+/// Opens the folder of the diagnostics log in Explorer or Finder, with the
+/// log selected when it exists.
 #[tauri::command]
 pub fn open_log_folder(state: State<'_, AppState>) -> Result<(), String> {
     let dir = log_dir(&state).ok_or_else(|| tr("error.log_folder_not_found"))?;
     let log = crate::logfile::log_path(&dir);
     let opened = if log.is_file() {
-        sr_win::reveal_in_explorer(&log)
+        platform::reveal_file(&log)
     } else {
         std::fs::create_dir_all(&dir)
             .map_err(|e| tr_args("error.open_folder", &[("error", &e.to_string())]))?;
-        // Explorer understands only backslashes.
-        let dir = dir.display().to_string().replace('/', "\\");
-        std::process::Command::new("explorer.exe")
-            .arg(dir)
-            .spawn()
-            .map(|_| ())
+        platform::open_folder(&dir)
     };
     opened.map_err(|e| tr_args("error.open_explorer", &[("error", &e.to_string())]))
 }
@@ -451,7 +448,7 @@ fn log_dir(state: &AppState) -> Option<PathBuf> {
 
 #[tauri::command]
 pub async fn list_windows() -> Vec<WindowEntry> {
-    WinWindowSystem
+    WindowSystemImpl::default()
         .list_windows()
         .into_iter()
         .map(|info| WindowEntry {
@@ -466,7 +463,7 @@ pub async fn list_windows() -> Vec<WindowEntry> {
 #[tauri::command]
 pub async fn window_thumbnail(id: isize) -> Option<ThumbnailEntry> {
     tauri::async_runtime::spawn_blocking(move || {
-        sr_win::window_thumbnail(WindowId(id)).map(|t| ThumbnailEntry {
+        platform::window_thumbnail(WindowId(id)).map(|t| ThumbnailEntry {
             image: t.image_png.as_deref().map(png_data_url),
             icon: t.icon_png.as_deref().map(png_data_url),
             minimized: t.minimized,
@@ -485,15 +482,20 @@ fn png_data_url(png: &[u8]) -> String {
 
 #[tauri::command]
 pub async fn count_matches(exe: String, title: String) -> usize {
-    match_count(match_window(&exe, &title, &WinWindowSystem.list_windows()))
+    match_count(match_window(
+        &exe,
+        &title,
+        &WindowSystemImpl::default().list_windows(),
+    ))
 }
 
 #[tauri::command]
 pub fn list_monitors() -> Vec<MonitorEntry> {
-    WinWindowSystem
+    WindowSystemImpl::default()
         .monitors()
         .into_iter()
         .map(|m| MonitorEntry {
+            label: platform::monitor_label(&m),
             device_name: m.device_name,
             width: m.width,
             height: m.height,
@@ -506,7 +508,7 @@ pub fn list_monitors() -> Vec<MonitorEntry> {
 /// Approximate pre-roll buffer size in bytes, for the largest monitor.
 #[tauri::command]
 pub fn memory_estimate(fps: u32, pre_secs: u32) -> u64 {
-    let (w, h) = largest_monitor(&WinWindowSystem.monitors());
+    let (w, h) = largest_monitor(&WindowSystemImpl::default().monitors());
     buffer_memory_estimate_bytes(w, h, fps, pre_secs)
 }
 
@@ -534,7 +536,7 @@ pub async fn pick_folder(app: AppHandle) -> Option<PathBuf> {
 /// `None` when cancelled.
 #[tauri::command]
 pub async fn pick_region(app: AppHandle, device_name: String) -> Result<Option<Rect>, String> {
-    let mon = WinWindowSystem
+    let mon = WindowSystemImpl::default()
         .monitors()
         .into_iter()
         .find(|m| m.device_name == device_name)
@@ -757,6 +759,7 @@ mod tests {
     #[test]
     fn same_keys_spelled_differently_are_duplicates() {
         let mut s = Settings::default();
+        s.hotkeys.start = "Ctrl+Shift+F9".into();
         s.hotkeys.stop = "Shift+Control+F9".into();
         assert_eq!(
             field_errors(&s),
@@ -1049,10 +1052,13 @@ mod tests {
         assert_eq!(fields, ["lang", "strings"]);
         assert_eq!(v["lang"], "ru");
         let strings = v["strings"].as_object().unwrap();
-        for key in en_map().keys() {
-            assert!(strings.contains_key(key), "missing {key}");
+        // Platform overrides (`<key>@macos`) are folded into their base keys.
+        let en = en_map();
+        let base: Vec<_> = en.keys().filter(|k| !k.ends_with("@macos")).collect();
+        for key in &base {
+            assert!(strings.contains_key(*key), "missing {key}");
         }
-        assert_eq!(strings.len(), en_map().len());
+        assert_eq!(strings.len(), base.len());
     }
 
     #[test]

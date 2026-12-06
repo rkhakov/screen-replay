@@ -89,9 +89,32 @@ mod tests {
         Shortcut::from_str(s).unwrap()
     }
 
+    /// The defaults differ per platform; these spell Ctrl on every one.
+    fn ctrl_hotkeys() -> Hotkeys {
+        Hotkeys {
+            start: "Ctrl+Shift+F9".into(),
+            stop: "Ctrl+Shift+F10".into(),
+            next_preset: "Ctrl+Shift+F11".into(),
+        }
+    }
+
     #[test]
     fn maps_default_hotkeys_to_commands() {
-        let h = Hotkeys::default();
+        let d = Hotkeys::default();
+        assert!(matches!(
+            command_for(&d, &sc(&d.start)),
+            Some(Command::Start)
+        ));
+        assert!(matches!(command_for(&d, &sc(&d.stop)), Some(Command::Stop)));
+        assert!(matches!(
+            command_for(&d, &sc(&d.next_preset)),
+            Some(Command::NextPreset)
+        ));
+    }
+
+    #[test]
+    fn matches_hotkeys_spelled_differently() {
+        let h = ctrl_hotkeys();
         assert!(matches!(
             command_for(&h, &sc("Ctrl+Shift+F9")),
             Some(Command::Start)
@@ -111,7 +134,7 @@ mod tests {
     fn unparsable_setting_matches_nothing() {
         let h = Hotkeys {
             start: "Ctrl+Nonsense".into(),
-            ..Hotkeys::default()
+            ..ctrl_hotkeys()
         };
         assert!(command_for(&h, &sc("Ctrl+Shift+F9")).is_none());
         assert!(matches!(

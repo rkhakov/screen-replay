@@ -8,20 +8,28 @@ description = "Screen Replay tray app"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+anyhow = "1"
 base64 = "0.23"
 chrono = "0.4"
 dirs = "5"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 sr-core = { path = "../../crates/core" }
-sr-win = { path = "../../crates/win" }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 tokio = { version = "1", default-features = false, features = ["sync"] }
+
+[target.'cfg(windows)'.dependencies]
+sr-win = { path = "../../crates/win" }
 windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow"] }
+sr-mac = { path = "../../crates/mac" }
 
 [dev-dependencies]
 serde_json = "1"

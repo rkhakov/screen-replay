@@ -1,8 +1,8 @@
 //! Managed app state and settings loading.
 use crate::hotkeys::HotkeyStatus;
+use crate::platform::WatchHandle;
 use sr_core::i18n::Lang;
 use sr_core::{Command, Language, RecState, Rect, Settings, SettingsError};
-use sr_win::WatchHandle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
@@ -86,9 +86,9 @@ pub fn sanitize(mut s: Settings) -> (Settings, Vec<SettingsError>) {
 }
 
 /// The language of the app's texts: the setting, or for `System` the
-/// Windows UI language (Russian or else English).
+/// system language (Russian or else English).
 pub fn resolve_lang(l: Language) -> Lang {
-    resolve_lang_with(l, sr_win::ui_language_is_russian)
+    resolve_lang_with(l, crate::platform::system_language_is_russian)
 }
 
 fn resolve_lang_with(l: Language, system_is_russian: impl FnOnce() -> bool) -> Lang {

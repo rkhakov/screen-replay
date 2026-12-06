@@ -2308,6 +2308,7 @@ checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
  "bitflags",
  "block2",
+ "libc",
  "objc2",
  "objc2-core-foundation",
  "objc2-foundation",
@@ -3093,13 +3094,17 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 name = "screen-record"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "base64 0.23.1",
  "chrono",
  "dirs 5.0.1",
  "log",
+ "objc2",
+ "objc2-app-kit",
  "serde",
  "serde_json",
  "sr-core",
+ "sr-mac",
  "sr-win",
  "tauri",
  "tauri-build",
@@ -3423,6 +3428,20 @@ dependencies = [
  "serde_json",
  "sr-core",
  "tempfile",
+ "uuid",
+]
+
+[[package]]
+name = "sr-mac"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "sr-core",
  "uuid",
 ]
 
