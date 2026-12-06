@@ -3108,6 +3108,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "uuid",
+ "windows 0.101.0",
 ]
 
 [[package]]

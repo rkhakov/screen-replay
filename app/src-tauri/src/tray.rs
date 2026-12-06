@@ -16,6 +16,7 @@ const QUIT: &str = "quit";
 const PRESET_PREFIX: &str = "preset:";
 
 const RECORDING_ICON: &[u8] = include_bytes!("../icons/recording.png");
+const FINISHING_ICON: &[u8] = include_bytes!("../icons/finishing.png");
 
 /// What the menu shows, independent of Tauri.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +45,8 @@ pub fn model(s: &Settings, state: RecState) -> MenuModel {
         RecState::NoTarget => "Окно не найдено",
         RecState::Ready if s.pre_roll_secs > 0 => "Буфер идёт",
         RecState::Ready => "Готов к записи",
-        RecState::Recording | RecState::Tail { .. } => "Идёт запись",
+        RecState::Recording => "Идёт запись",
+        RecState::Tail { .. } => "Дописываю…",
     };
     let presets = s
         .presets
@@ -101,10 +103,10 @@ pub fn rebuild(app: &AppHandle, s: &Settings, state: RecState) {
         }
         Err(e) => log::warn!("tray menu: {e}"),
     }
-    let icon = if is_recording(state) {
-        Image::from_bytes(RECORDING_ICON).ok()
-    } else {
-        app.default_window_icon().cloned()
+    let icon = match state {
+        RecState::Recording => Image::from_bytes(RECORDING_ICON).ok(),
+        RecState::Tail { .. } => Image::from_bytes(FINISHING_ICON).ok(),
+        RecState::NoTarget | RecState::Ready => app.default_window_icon().cloned(),
     };
     let _ = tray.set_icon(icon);
 }
@@ -243,7 +245,7 @@ mod tests {
         let tail = RecState::Tail {
             until: Duration::from_secs(5),
         };
-        assert_eq!(header(&s, tail), "Идёт запись");
+        assert_eq!(header(&s, tail), "Дописываю…");
         assert_eq!(header(&s, RecState::NoTarget), "Окно не найдено");
     }
 

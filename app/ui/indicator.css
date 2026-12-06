@@ -1,0 +1,54 @@
+/* Recording indicator pill. Fixed colors, independent of the app theme:
+   solid fills with a dark outline stay readable on any background. */
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  cursor: default;
+}
+
+.pill {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+  font: 600 15px/1 "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pill[data-kind="recording"] { background: #d92d2d; color: #ffffff; }
+.pill[data-kind="finishing"] { background: #f5a623; color: #1c1400; }
+.pill[data-kind="saved"]     { background: #1e9e4a; color: #ffffff; }
+
+.icon { display: none; width: 16px; height: 16px; flex: none; }
+.pill[data-kind="recording"] .icon-recording,
+.pill[data-kind="finishing"] .icon-finishing,
+.pill[data-kind="saved"] .icon-saved { display: inline-flex; }
+
+.icon-recording { align-items: center; justify-content: center; }
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ffffff;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot { animation: none; }
+}

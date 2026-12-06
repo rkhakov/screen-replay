@@ -5,10 +5,13 @@
 
 mod commands;
 mod hotkeys;
+mod indication;
+mod indicator;
 mod logfile;
 mod state;
 mod tray;
 
+use indicator::AppNotifier;
 use sr_core::{spawn_engine, Command, EngineDeps, Notice, Notifier, RecState, StdFiles};
 use sr_win::{create_encoder, watch_windows, ToastNotifier, WgcCapture, WinWindowSystem};
 use state::{lock, AppState};
@@ -62,6 +65,7 @@ fn main() {
             commands::pick_folder,
             commands::pick_region,
             commands::region_done,
+            indicator::indicator_hide,
         ])
         .setup(|app| {
             setup(app.handle())?;
@@ -96,7 +100,13 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let shared = Arc::new(Mutex::new(settings.clone()));
     let recording = Arc::new(AtomicBool::new(false));
     let rec_state = Arc::new(Mutex::new(RecState::NoTarget));
-    let notifier = Arc::new(ToastNotifier::new(TOAST_APP_ID));
+    let notifier = Arc::new(AppNotifier::new(
+        app.clone(),
+        shared.clone(),
+        ToastNotifier::new(TOAST_APP_ID),
+    ));
+    // Before the engine starts, so the first recording finds the pill.
+    indicator::create(app);
 
     let deps = EngineDeps {
         capture: {
@@ -110,11 +120,17 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         files: Box::new(StdFiles),
         now_local: Box::new(|| chrono::Local::now().naive_local()),
         on_state: {
-            let (app, recording, rec_state) = (app.clone(), recording.clone(), rec_state.clone());
+            let (app, recording, rec_state, notifier) = (
+                app.clone(),
+                recording.clone(),
+                rec_state.clone(),
+                notifier.clone(),
+            );
             Box::new(move |st| {
                 let is_recording = tray::is_recording(st);
                 recording.store(is_recording, Ordering::SeqCst);
-                *lock(&rec_state) = st;
+                let prev = std::mem::replace(&mut *lock(&rec_state), st);
+                notifier.on_state(prev, st);
                 let _ = app.emit(commands::EV_REC_STATE, is_recording);
                 let h = app.clone();
                 let _ = app.run_on_main_thread(move || tray::refresh(&h));
