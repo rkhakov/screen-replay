@@ -5,7 +5,7 @@ use crate::state::{lock, sanitize, AppState, RegionPick};
 use serde::{Deserialize, Serialize};
 use sr_core::{
     buffer_memory_estimate_bytes, match_window, suggest_title_part, Command, MatchResult,
-    MonitorInfo, Rect, Settings, SettingsError, WindowInfo, WindowSystem,
+    MonitorInfo, PresetTarget, Rect, Settings, SettingsError, WindowInfo, WindowSystem,
 };
 use sr_win::WinWindowSystem;
 use std::path::PathBuf;
@@ -96,7 +96,8 @@ fn field_of(e: &SettingsError) -> &'static str {
 
 /// All validation errors of `s`, each tagged with its field. Besides
 /// [`Settings::validate`], hotkeys spelled differently but meaning the same
-/// keys ("Ctrl+F9" / "Control+F9") count as duplicates.
+/// keys ("Ctrl+F9" / "Control+F9") count as duplicates, and region presets
+/// must fit their monitor (field `presets`).
 pub fn field_errors(s: &Settings) -> Vec<FieldError> {
     let mut errors: Vec<FieldError> = sanitize(s.clone())
         .1
@@ -123,7 +124,31 @@ pub fn field_errors(s: &Settings) -> Vec<FieldError> {
             });
         }
     }
+    errors.extend(s.presets.iter().filter_map(|p| match &p.target {
+        PresetTarget::Region {
+            monitor_width,
+            monitor_height,
+            rect,
+            ..
+        } if !region_fits(rect, *monitor_width, *monitor_height) => Some(FieldError {
+            field: "presets",
+            message: format!(
+                "Область пресета «{}» меньше 64×64 или выходит за пределы монитора — выделите её заново",
+                p.name
+            ),
+        }),
+        _ => None,
+    }));
     errors
+}
+
+/// Whether `rect` is at least 64×64 and lies fully inside a monitor of
+/// `mon_w`×`mon_h` (coordinates relative to its top-left).
+pub fn region_fits(rect: &Rect, mon_w: u32, mon_h: u32) -> bool {
+    let inside = |pos: i32, len: u32, max: u32| {
+        pos >= 0 && pos as u64 + len as u64 <= max as u64 && len >= MIN_REGION
+    };
+    inside(rect.x, rect.w, mon_w) && inside(rect.y, rect.h, mon_h)
 }
 
 /// Makes `active_preset` point at an existing preset: kept if it does,
@@ -381,7 +406,7 @@ pub fn region_closed(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sr_core::{Preset, PresetTarget, WindowId};
+    use sr_core::{Preset, WindowId};
 
     fn field_names(s: &Settings) -> Vec<&'static str> {
         field_errors(s).iter().map(|e| e.field).collect()
@@ -462,6 +487,56 @@ mod tests {
             serde_json::to_string(&e).unwrap(),
             r#"{"message":null,"fields":[{"field":"fps","message":"x"}]}"#
         );
+    }
+
+    fn r(x: i32, y: i32, w: u32, h: u32) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn region_fits_inside_monitor_only() {
+        assert!(region_fits(&r(0, 0, 1920, 1080), 1920, 1080));
+        assert!(region_fits(&r(1856, 1016, 64, 64), 1920, 1080));
+        assert!(!region_fits(&r(1857, 0, 64, 64), 1920, 1080));
+        assert!(!region_fits(&r(0, 1017, 64, 64), 1920, 1080));
+        assert!(!region_fits(&r(-1, 0, 100, 100), 1920, 1080));
+        assert!(!region_fits(&r(0, -5, 100, 100), 1920, 1080));
+        assert!(!region_fits(&r(0, 0, 63, 100), 1920, 1080));
+        assert!(!region_fits(&r(0, 0, 100, 63), 1920, 1080));
+        assert!(!region_fits(&r(i32::MAX, 0, u32::MAX, 100), 1920, 1080));
+    }
+
+    #[test]
+    fn region_outside_its_monitor_is_a_presets_error() {
+        let region = |name: &str, rect: Rect| Preset {
+            id: uuid::Uuid::new_v4(),
+            name: name.into(),
+            target: PresetTarget::Region {
+                device_name: "d".into(),
+                monitor_width: 1920,
+                monitor_height: 1080,
+                rect,
+            },
+        };
+        let mut s = Settings {
+            presets: vec![
+                region("Хорошая", r(100, 100, 640, 480)),
+                region("Старая", r(2000, 1200, 640, 480)),
+                monitor_preset(),
+            ],
+            ..Settings::default()
+        };
+        let errors = field_errors(&s);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].field, "presets");
+        assert!(
+            errors[0].message.contains("«Старая»"),
+            "{}",
+            errors[0].message
+        );
+
+        s.presets.remove(1);
+        assert!(field_errors(&s).is_empty());
     }
 
     fn monitor_preset() -> Preset {

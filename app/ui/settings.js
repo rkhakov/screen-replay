@@ -325,7 +325,15 @@ function openEditor(kind, preset) {
     const t = preset ? (preset.target.Monitor || preset.target.Region) : null;
     fillMonitorSelect(t ? t.device_name : null);
     if (kind === 'region') {
-      editor.rect = preset ? { ...preset.target.Region.rect } : null;
+      const r = preset ? preset.target.Region : null;
+      editor.rect = r ? { ...r.rect } : null;
+      // The engine refuses a region whose monitor size changed; a rect kept
+      // with the new size would slip past that check, so it must be redone.
+      const m = selectedMonitor();
+      if (r && m && (m.width !== r.monitor_width || m.height !== r.monitor_height)) {
+        editor.rect = null;
+        $('ed-error').textContent = 'Разрешение монитора изменилось — выделите область заново';
+      }
       renderRect();
     }
     if (!preset) suggestName();
