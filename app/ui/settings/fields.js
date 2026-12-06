@@ -25,11 +25,20 @@ const Hotkeys = (() => {
     'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight',
     'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight',
   ]);
+  const IS_MAC = navigator.userAgent.includes('Mac');
+  // Display only: the stored strings keep the plugin's names (Super, Alt).
+  const MAC_LABELS = { Super: 'Cmd', Alt: 'Option' };
   let draft = {}; // what the fields show, possibly invalid
+
+  /** The hotkey as shown in a field: Cmd/Option instead of Super/Alt on a Mac. */
+  function label(hotkey) {
+    if (!IS_MAC) return hotkey;
+    return hotkey.split('+').map((p) => MAC_LABELS[p] || p).join('+');
+  }
 
   function render() {
     draft = { ...app.settings.hotkeys };
-    for (const [id, key] of Object.entries(FIELDS)) $(id).value = draft[key];
+    for (const [id, key] of Object.entries(FIELDS)) $(id).value = label(draft[key]);
     renderWarnings();
   }
 
@@ -91,7 +100,7 @@ const Hotkeys = (() => {
       input.placeholder = t('ui.hk.press');
     });
     input.addEventListener('blur', () => {
-      input.value = draft[key];
+      input.value = label(draft[key]);
       input.placeholder = '';
     });
     input.addEventListener('keydown', (e) => {

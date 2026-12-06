@@ -98,6 +98,7 @@
   "ui.hk.invalid": "Windows doesn't accept this hotkey — choose another",
   "ui.hk.invalid@macos": "macOS doesn't accept this hotkey — choose another",
   "ui.hk.lead": "Click a field and press a hotkey with Ctrl, Alt, Shift or Win. Esc cancels.",
+  "ui.hk.lead@macos": "Click a field and press a hotkey with Cmd, Option (Alt), Ctrl or Shift. Esc cancels.",
   "ui.hk.next": "Next preset",
   "ui.hk.next_hint": "Switches to the next preset, cycling through the list",
   "ui.hk.press": "Press a hotkey…",

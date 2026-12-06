@@ -78,3 +78,59 @@ Legend: [x] verified automatically by Claude; [ ] verified by the user.
 - [ ] Verified by the user: the region selection overlay hint is in the chosen language.
 - [ ] Verified by the user: the pill text ("REC mm:ss", "Finishing… m:ss", "Saved", "Indicator preview") fits in the pill in both languages.
 - [ ] Verified by the user: an old `settings.json` without a `language` key loads with "Language" set to "System".
+
+# macOS
+
+Same legend. Everything below is run on macOS 14 or later, with the bundle built by `cargo tauri build` (see README). Windows-only checks above are not repeated here; each macOS item mirrors the Windows one named in its section.
+
+## Build and bundle
+- [x] `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass on macOS.
+- [ ] Verified by the user: `cargo tauri build --target universal-apple-darwin` produces `Screen Replay.app` and the `.dmg`; `lipo -archs` on the binary shows `x86_64 arm64`; `codesign -dv` shows the signature.
+- [ ] Verified by the user: the bundle `Info.plist` has `LSMinimumSystemVersion` 14.0, `LSUIElement` and `NSScreenCaptureUsageDescription` (`plutil -p "Screen Replay.app/Contents/Info.plist"`).
+- [ ] Verified by the user: with `APPLE_SIGNING_IDENTITY="Screen Replay Dev"` the build is signed with that certificate and the Screen Recording permission survives a rebuild.
+
+## Installation and first launch
+- [ ] Verified by the user: Gatekeeper first launch: on a Mac that downloaded the `.dmg`, the app opens through right-click → Open, or after `xattr -cr "/Applications/Screen Replay.app"`.
+- [ ] Verified by the user: the app has no Dock icon; its icon is in the menu bar and the settings window opens from the tray menu.
+- [ ] Verified by the user: the first launch with no `~/Library/Application Support/ScreenRecord/settings.json` opens the settings window right away; the log is written next to it.
+- [ ] Verified by the user: the first launch shows the macOS prompt to allow notifications.
+- [ ] Verified by the user: the default hotkeys are `Cmd+Shift+F9`, `Cmd+Shift+F10` and `Cmd+Shift+F11` (F-keys may need Fn on a MacBook); the hotkey fields show `Cmd` and `Option`, never `Super` or `Alt`, and a hotkey recorded with Cmd or Option still works after restarting the app.
+- [ ] Verified by the user: autostart can be switched on and off (Login Items), and after logging out and in the app starts in the menu bar.
+- [ ] Verified by the user: a second launch does not create a second instance and shows the settings window instead.
+
+## Screen Recording permission
+- [ ] Verified by the user: `tccutil reset ScreenCapture com.screenrecord.app`, then launching the app: the system permission prompt appears, the settings window shows the permission banner, "Open System Settings" opens Privacy & Security → Screen Recording, and after granting, "Restart Screen Replay" relaunches the app and the banner is gone.
+- [ ] Verified by the user: without the permission, a window preset reads as "not found" and the banner explains why; nothing crashes.
+- [ ] Verified by the user: with a preset bound and a pre-roll above 0 the menu-bar recording indicator is shown by macOS; with the pre-roll 0 and no recording it is not.
+
+## Recording and playback
+- [ ] Verified by the user: live hotkey Start/Stop: the clip is saved as an `.mp4`, plays in QuickTime Player, and starts N seconds before the Start press (the pre-roll) and ends M seconds after Stop.
+- [ ] Verified by the user: the duration in QuickTime (Show Movie Inspector) matches the expected N + recording + M to within one frame.
+- [ ] Verified by the user: after the process is killed in the middle of a recording, the file still opens and plays.
+- [ ] Verified by the user: the "Saved" banner appears after a recording, and clicking it reveals the file in Finder.
+- [ ] Verified by the user: the "Recording saved" notification appears under the name "Screen Replay"; clicking it reveals the file in Finder.
+- [ ] Verified by the user: the notification switches ("Recording started", "Recording is stopping", "Recording saved") each turn off only their own notification; error notifications always arrive.
+- [ ] Verified by the user: with "Sound cue" on there is a short sound at start and at stop; with it off, silence.
+- [ ] Verified by the user: the menu-bar icon is normal, red during recording, and yellow with the title "Finishing…" during the tail.
+- [ ] Verified by the user: switching the preset by hotkey and from the tray works; switching is refused during a recording.
+
+## Window picker and presets
+- [ ] Verified by the user: the window picker shows a preview and an app icon for each open window.
+- [ ] Verified by the user: a window preset re-binds about 1 s after its app is reopened, and the "found its window" notice appears.
+- [ ] Verified by the user: a window closed during recording: the file is saved and a notice appears.
+- [ ] Verified by the user: moving the recorded window to another display: recording continues.
+- [ ] Verified by the user: a window covered by another window is recorded normally; a minimized window gives a notice and the clip holds the last frame.
+- [ ] Verified by the user: a window resize outside a recording gives a notice, and the next clip has the new size without padding.
+- [ ] Verified by the user: a window resize during a recording: the clip keeps its original size and padding is added.
+- [ ] Verified by the user: the region selection overlay is correct on Retina and non-Retina displays and on every display.
+
+## Indicators
+- [ ] Verified by the user: the pill is not visible in the recordings (window, region and display presets), even when it sits inside the recorded area.
+- [ ] Verified by the user: the pill appears in the chosen corner of the display being recorded, in each of the four corners, and does not take focus or block clicks.
+- [ ] Verified by the user: the pill shows "REC mm:ss", then "Finishing… m:ss", then "Saved"; with "REC indicator" off it does not appear.
+- [ ] Verified by the user: notifications do not end up in the display/region clip when the pill is on (same rule as on Windows).
+
+## Settings window and language
+- [ ] Verified by the user: the settings sections, autosave, locked fields during a recording, the light/dark/system theme following System Settings, and keyboard control work as in the Windows section.
+- [ ] Verified by the user: "Log" → "Open folder" reveals `screen-record.log` in Finder.
+- [ ] Verified by the user: "Language" → "System" follows the macOS language (Russian only when it is Russian); switching the language changes the open pages and the tray menu at once, and the hotkey hint names Cmd, Option, Ctrl and Shift.

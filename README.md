@@ -1,6 +1,6 @@
 # Screen Replay
 
-Screen Replay is a screen recorder for Windows that remembers what just happened. It keeps a rolling pre-roll buffer in memory, so when you press the "Start recording" hotkey the clip begins N seconds *before* the press. After "Stop recording" it keeps recording for M more seconds (the post-roll tail), so the moment you wanted is not lost.
+Screen Replay is a screen recorder for Windows and macOS that remembers what just happened. It keeps a rolling pre-roll buffer in memory, so when you press the "Start recording" hotkey the clip begins N seconds *before* the press. After "Stop recording" it keeps recording for M more seconds (the post-roll tail), so the moment you wanted is not lost.
 
 It is a small tray app built with Rust and Tauri 2. Clips are saved as MP4 (H.264, no audio).
 
@@ -8,21 +8,29 @@ It is a small tray app built with Rust and Tauri 2. Clips are saved as MP4 (H.26
 
 - **Three kinds of target, saved as presets:** a single window, a screen region, or a whole monitor. Exactly one preset is active. Screen Replay never guesses: if a window preset matches no window, or more than one, it tells you and records nothing.
 - **Pre-roll and post-roll:** up to 300 s each, shared by all presets. Set either to 0 to turn it off; with a pre-roll of 0 nothing is captured while you are not recording.
-- **Global hotkeys:** start, stop and switch to the next preset (defaults `Ctrl+Shift+F9`, `Ctrl+Shift+F10` and `Ctrl+Shift+F11`), all configurable.
+- **Global hotkeys:** start, stop and switch to the next preset (defaults `Ctrl+Shift+F9`, `Ctrl+Shift+F10` and `Ctrl+Shift+F11`; on macOS `Cmd+Shift+F9`, `Cmd+Shift+F10` and `Cmd+Shift+F11`, and on MacBooks the F-keys may need Fn), all configurable. In the hotkey editor on a Mac the Command key is shown as `Cmd` and Alt as `Option`.
 - **Recording indicators:** a small on-screen pill shows "REC", the post-roll countdown and "Saved". The pill is excluded from screen capture, so it never ends up in your clips. Optional toast notifications (started, stopping, saved) and optional start/stop sounds.
 - **Tray icon with three states:** idle, recording, and finishing the tail. The tray menu switches presets and starts or stops recording.
 - **Window picker with previews:** when you create a window preset, open windows are shown as a grid of snapshot cards, like Alt+Tab.
 - **Themes:** System, Light or Dark, switched live.
 - **Languages:** English and Russian, selectable in Settings → General (System, English, Русский). A change applies at once, without a restart.
 - **Crash-tolerant files:** clips are written as fragmented MP4, so a crash or power loss leaves a playable file that lacks at most the last second or two.
-- Settings changes are saved automatically. Autostart with Windows is available and off by default.
+- Settings changes are saved automatically. Autostart at login is available and off by default.
 
 Screen Replay does not record audio.
 
 ## Requirements
 
+**Windows**
+
 - Windows 10 (version 2004 or later) or Windows 11. Windows Graphics Capture is required; the recording pill relies on a capture-exclusion flag that Windows 10 supports from version 2004.
 - To build from source: the Rust toolchain (stable, MSVC) with the Visual Studio C++ build tools, and the Tauri CLI (`cargo install tauri-cli --version "^2" --locked`).
+
+**macOS**
+
+- macOS 14 (Sonoma) or later, on Apple Silicon or Intel. The window picker previews need `SCScreenshotManager`, which arrived in macOS 14.
+- The Screen Recording permission (see "For friends" below). Screen Replay runs as a menu-bar app with no Dock icon.
+- To build from source: the Rust toolchain (stable) installed with `rustup`, the Xcode Command Line Tools (`xcode-select --install`), and the Tauri CLI (`cargo install tauri-cli --version "^2" --locked`). Full Xcode is not needed.
 
 ## Build and run
 
@@ -32,7 +40,7 @@ Run a development build from the repository root:
 cargo tauri dev
 ```
 
-Build the release app and the NSIS installer:
+Build the release app and the NSIS installer (on Windows; for macOS see "Build for macOS" below):
 
 ```
 cargo tauri build
@@ -40,7 +48,47 @@ cargo tauri build
 
 The installer is written to `target/release/bundle/nsis/Screen Replay_<version>_x64-setup.exe`.
 
-Screen Replay stores its settings in `%APPDATA%\ScreenRecord\settings.json` (the folder name is kept for compatibility) and writes a diagnostic log next to it. Clips go to `%USERPROFILE%\Videos\ScreenRecord` by default.
+### Build for macOS
+
+Run a development build the same way (`cargo tauri dev`). To build the release `.app` and `.dmg` for both Apple Silicon and Intel in one universal bundle:
+
+```
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cargo tauri build --target universal-apple-darwin
+```
+
+The results are in `target/universal-apple-darwin/release/bundle/` (`macos/Screen Replay.app` and `dmg/Screen Replay_<version>_universal.dmg`). Without `--target`, `cargo tauri build` builds for the current machine only, into `target/release/bundle/`. On macOS the bundle targets, the minimum system version (14.0) and the signing settings come from `app/src-tauri/tauri.macos.conf.json`; Windows bundling is not affected.
+
+**Signing.** macOS ties the Screen Recording permission to the app's code signature. By default the build is signed ad hoc (`-`), which runs fine but changes the signature on every rebuild, so macOS asks for the permission again each time. To keep the permission across your own rebuilds, sign with a stable self-signed certificate. Make it once:
+
+1. Open Keychain Access.
+2. Choose Keychain Access → Certificate Assistant → Create a Certificate…
+3. Name: `Screen Replay Dev`. Identity Type: Self Signed Root. Certificate Type: Code Signing. Click Create.
+4. Check that it is listed in the "login" keychain under "My Certificates".
+
+Then build with the certificate:
+
+```
+export APPLE_SIGNING_IDENTITY="Screen Replay Dev"
+cargo tauri build --target universal-apple-darwin
+```
+
+The `APPLE_SIGNING_IDENTITY` variable overrides the `-` in `tauri.macos.conf.json`. The app is not notarized (there is no Apple Developer membership), so Gatekeeper warns on the first launch on another Mac; see below.
+
+### For friends (installing on macOS)
+
+1. Open the `.dmg` and drag Screen Replay to Applications.
+2. The first launch: right-click (or Control-click) the app in Applications and choose Open, then Open again in the dialog. Alternatively, run in Terminal: `xattr -cr "/Applications/Screen Replay.app"`, and then open the app normally.
+3. The app appears as an icon in the menu bar. When it asks for the Screen Recording permission (or shows the banner in its settings window), click "Open System Settings", switch Screen Replay on in Privacy & Security → Screen Recording, and then click "Restart Screen Replay" in the banner. macOS applies a new permission only after the app restarts.
+4. Allow notifications when macOS asks, if you want toasts.
+
+While a preset is bound and the pre-roll is above 0, the app captures the screen all the time to fill the pre-roll, so macOS shows its screen-recording indicator in the menu bar. On macOS 15 and later the system also asks from time to time whether Screen Replay may keep recording. Set the pre-roll to 0 to stop capture while you are not recording.
+
+### Where files go
+
+On Windows, Screen Replay stores its settings in `%APPDATA%\ScreenRecord\settings.json` (the folder name is kept for compatibility) and writes a diagnostic log next to it. Clips go to `%USERPROFILE%\Videos\ScreenRecord` by default.
+
+On macOS the settings and the log are in `~/Library/Application Support/ScreenRecord`, and clips go to `~/Movies/ScreenRecord` by default.
 
 ## Tests
 
@@ -56,6 +104,7 @@ Please also keep `cargo fmt --all` and `cargo clippy --workspace --all-targets` 
 |---|---|
 | `crates/core` | `sr-core`: all OS-independent logic (settings, window matching, frames, ring buffer, fragmented MP4 writer, recording state machine, engine, localization). Tested on fakes. |
 | `crates/win` | `sr-win`: the Windows implementations (Windows Graphics Capture, Media Foundation encoder, window and monitor enumeration, toasts, sounds, window thumbnails). |
+| `crates/mac` | `sr-mac`: the macOS implementations with the same public surface as `sr-win` (ScreenCaptureKit capture, VideoToolbox H.264 encoder, window and display enumeration, notifications, sounds, window thumbnails). |
 | `app/src-tauri` | The Tauri 2 application: tray, hotkeys, commands, window management. |
 | `app/ui` | The user interface: plain HTML, CSS and JavaScript with no bundler and no external assets. |
 | `locales` | UI strings: `en.json` (the source of truth) and `ru.json`. |
