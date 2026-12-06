@@ -200,3 +200,35 @@ fn rejects_wrong_frame_size() {
     let bad = gradient(320, 180, 0);
     assert!(e.encode(&bad, Duration::ZERO).is_err());
 }
+
+/// The engine opens the MP4 as soon as `config()` is Some, so it must not
+/// expose a header-only config that in-band parameter sets could replace.
+fn check_config_after_first_sample(enc: &mut dyn VideoEncoder) {
+    assert!(enc.config().is_none(), "config before any sample");
+    for i in 0..10 {
+        let s = enc
+            .encode(&gradient(640, 360, i), pts(i, 30))
+            .expect("encode");
+        if s.is_empty() {
+            assert!(
+                enc.config().is_none(),
+                "config before the first sample (frame {i})"
+            );
+            continue;
+        }
+        let cfg = enc.config().expect("config with the first sample");
+        assert_eq!(cfg.sps[0] & 0x1f, 7);
+        assert_eq!(cfg.pps[0] & 0x1f, 8);
+        assert_eq!((cfg.width, cfg.height), (640, 360));
+        return;
+    }
+    panic!("no sample from 10 frames");
+}
+
+#[test]
+fn config_only_after_first_sample() {
+    let mut b = create_encoder(&params(640, 360, 30)).expect("create_encoder");
+    check_config_after_first_sample(b.as_mut());
+    let mut b = create_software_encoder(&params(640, 360, 30)).expect("software encoder");
+    check_config_after_first_sample(b.as_mut());
+}

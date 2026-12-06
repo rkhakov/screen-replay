@@ -7,8 +7,9 @@
 //! decode time), profile High with a fallback to Main.
 //!
 //! Output is Annex B, converted to AVCC with [`annexb_to_avcc`]; SPS/PPS come
-//! from `MF_MT_MPEG_SEQUENCE_HEADER` of the output type when present, else from
-//! the first keyframe. Output samples may lag input by a few frames; there is
+//! from the first keyframe's in-band parameter sets, else from
+//! `MF_MT_MPEG_SEQUENCE_HEADER` of the output type. `config()` is None until
+//! the first sample is returned, so it never changes once visible. Output samples may lag input by a few frames; there is
 //! no flush (the trait has none), so the last few frames of a stream are
 //! dropped with the encoder.
 //!
@@ -646,6 +647,10 @@ impl VideoEncoder for MfEncoder {
             self.thread,
             "MfEncoder used off its thread"
         );
+        // Hidden until the first sample is returned: until then in-band
+        // parameter sets may still replace the header's (see `update_config`),
+        // and the engine opens the file as soon as this is Some.
+        self.last_out_pts.as_ref()?;
         self.config.clone()
     }
 
@@ -837,6 +842,20 @@ mod tests {
         e.update_config(Some(vec![0x67, 1]), Some(vec![0x68, 1]))
             .unwrap();
         assert!(e.update_config(None, Some(vec![0x68, 9])).is_err());
+    }
+
+    #[test]
+    fn config_hidden_until_first_sample() {
+        let mut e = sw_encoder();
+        e.config = None;
+        e.update_config(Some(vec![0x67, 1]), Some(vec![0x68, 1]))
+            .unwrap(); // header
+        assert_eq!(VideoEncoder::config(&e), None);
+        e.update_config(Some(vec![0x67, 2]), Some(vec![0x68, 2]))
+            .unwrap(); // in-band
+        e.last_out_pts = Some(Duration::ZERO); // first sample returned
+        let c = VideoEncoder::config(&e).expect("config after first sample");
+        assert_eq!((c.sps, c.pps), (vec![0x67, 2], vec![0x68, 2]));
     }
 
     #[test]
