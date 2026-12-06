@@ -10,6 +10,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 chrono = "0.4"
 dirs = "5"
+log = "0.4"
 serde = { version = "1", features = ["derive"] }
 sr-core = { path = "../../crates/core" }
 sr-win = { path = "../../crates/win" }

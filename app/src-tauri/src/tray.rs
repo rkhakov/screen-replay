@@ -96,10 +96,10 @@ pub fn rebuild(app: &AppHandle, s: &Settings, state: RecState) {
     match build_menu(app, &model(s, state)) {
         Ok(menu) => {
             if let Err(e) = tray.set_menu(Some(menu)) {
-                eprintln!("screen-record: tray menu: {e}");
+                log::warn!("tray menu: {e}");
             }
         }
-        Err(e) => eprintln!("screen-record: tray menu: {e}"),
+        Err(e) => log::warn!("tray menu: {e}"),
     }
     let icon = if is_recording(state) {
         Image::from_bytes(RECORDING_ICON).ok()
@@ -188,7 +188,7 @@ fn select_preset(app: &AppHandle, st: &AppState, id: PresetId) {
         };
         if let Some(s) = changed {
             if let Err(e) = s.save(&st.settings_path) {
-                eprintln!("screen-record: save settings: {e}");
+                log::warn!("save settings: {e}");
             }
             let _ = app.emit(crate::commands::EV_ACTIVE_PRESET, s.active_preset);
             let _ = st.tx.send(Command::SettingsChanged(s));
@@ -201,10 +201,10 @@ fn select_preset(app: &AppHandle, st: &AppState, id: PresetId) {
 /// Opens the output folder in Explorer, creating it first if missing.
 fn open_output_dir(dir: &std::path::Path) {
     if let Err(e) = std::fs::create_dir_all(dir) {
-        eprintln!("screen-record: create {}: {e}", dir.display());
+        log::warn!("create {}: {e}", dir.display());
     }
     if let Err(e) = std::process::Command::new("explorer.exe").arg(dir).spawn() {
-        eprintln!("screen-record: cannot start explorer: {e}");
+        log::warn!("cannot start explorer: {e}");
     }
 }
 

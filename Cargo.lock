@@ -3095,6 +3095,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "dirs 5.0.1",
+ "log",
  "serde",
  "serde_json",
  "sr-core",
@@ -3415,6 +3416,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "dirs 5.0.1",
+ "log",
  "serde",
  "serde_json",
  "sr-core",
@@ -3429,6 +3431,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "log",
  "sr-core",
  "tauri-winrt-notification",
  "uuid",

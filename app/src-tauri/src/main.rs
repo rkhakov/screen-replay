@@ -5,6 +5,7 @@
 
 mod commands;
 mod hotkeys;
+mod logfile;
 mod state;
 mod tray;
 
@@ -26,6 +27,14 @@ const TOAST_APP_ID: &str = sr_win::POWERSHELL_APP_ID;
 pub const MAIN_WINDOW: &str = "main";
 
 fn main() {
+    if let Some(dir) = state::settings_path().parent() {
+        logfile::init(dir);
+    }
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log::error!("{info}");
+        default_hook(info);
+    }));
     tauri::Builder::default()
         // Must be the first plugin: a second launch exits before anything else runs.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
@@ -128,7 +137,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         }) {
             Ok(h) => Some(h),
             Err(e) => {
-                eprintln!("screen-record: window watcher unavailable, no auto-rebind: {e}");
+                log::warn!("window watcher unavailable, no auto-rebind: {e}");
                 None
             }
         }
@@ -169,7 +178,7 @@ fn settings_changed_by_engine(app: &AppHandle, engine: sr_core::Settings) {
     };
     if let Some(s) = merged {
         if let Err(e) = s.save(&st.settings_path) {
-            eprintln!("screen-record: save settings: {e}");
+            log::warn!("save settings: {e}");
         }
         let _ = app.emit(commands::EV_ACTIVE_PRESET, s.active_preset);
     }
@@ -186,7 +195,7 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) {
         (_, Err(e)) => Err(e),
     };
     if let Err(e) = result {
-        eprintln!("screen-record: autostart: {e}");
+        log::warn!("autostart: {e}");
     }
 }
 
@@ -213,7 +222,7 @@ pub fn shutdown(app: &AppHandle) {
     if let Some(engine) = lock(&st.engine).take() {
         let _ = st.tx.send(Command::Shutdown);
         if engine.join().is_err() {
-            eprintln!("screen-record: engine thread panicked");
+            log::error!("engine thread panicked");
         }
     }
     drop(lock(&st.watcher).take());

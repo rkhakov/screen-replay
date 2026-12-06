@@ -19,16 +19,16 @@ pub struct HotkeyStatus {
 pub fn apply(app: &AppHandle, h: &Hotkeys) -> HotkeyStatus {
     let gs = app.global_shortcut();
     if let Err(e) = gs.unregister_all() {
-        eprintln!("screen-record: unregister hotkeys: {e}");
+        log::warn!("unregister hotkeys: {e}");
     }
     let status = register_all(h, |sc| {
         gs.register(sc).map_err(|e| {
-            eprintln!("screen-record: hotkey {sc}: {e}");
+            log::warn!("hotkey {sc}: {e}");
             e.to_string()
         })
     });
     for keys in &status.invalid {
-        eprintln!("screen-record: hotkey {keys}: not a valid shortcut");
+        log::warn!("hotkey {keys}: not a valid shortcut");
     }
     status
 }

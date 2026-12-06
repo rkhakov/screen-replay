@@ -58,10 +58,7 @@ pub fn settings_path() -> PathBuf {
 pub fn load_settings(path: &Path) -> Settings {
     let (s, errors) = sanitize(Settings::load(path));
     for e in errors {
-        eprintln!(
-            "screen-record: {}: {e} — default value used",
-            path.display()
-        );
+        log::warn!("{}: {e} — default value used", path.display());
     }
     s
 }

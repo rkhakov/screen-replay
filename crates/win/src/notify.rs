@@ -39,13 +39,13 @@ impl Notifier for ToastNotifier {
                     .raw_arg(&arg)
                     .spawn()
                 {
-                    eprintln!("sr-win: cannot start explorer: {e}");
+                    log::warn!("cannot start explorer: {e}");
                 }
                 Ok(())
             });
         }
         if let Err(e) = toast.show() {
-            eprintln!("sr-win: toast failed: {e}");
+            log::warn!("toast failed: {e}");
         }
     }
 }

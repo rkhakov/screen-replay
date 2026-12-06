@@ -53,7 +53,7 @@ fn hardware_failed() -> bool {
 fn note_encode_result<T>(kind: &str, r: &anyhow::Result<T>) {
     if let (Err(e), "hardware") = (r, kind) {
         if !HW_FAILED.swap(true, Ordering::Relaxed) {
-            eprintln!("sr-win: hardware H.264 encoder failed ({e:#}); software from now on");
+            log::warn!("hardware H.264 encoder failed ({e:#}); software from now on");
         }
     }
 }
@@ -70,7 +70,7 @@ fn init_com_and_mf() -> anyhow::Result<()> {
         let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
         if hr == RPC_E_CHANGED_MODE {
             // The thread is already STA. MFTs work from an STA too; carry on.
-            eprintln!("sr-win: encoder thread is STA (RPC_E_CHANGED_MODE), continuing");
+            log::info!("encoder thread is STA (RPC_E_CHANGED_MODE), continuing");
         } else if hr.is_err() {
             return Err(anyhow!(windows::core::Error::from(hr))).context("CoInitializeEx");
         }
@@ -125,13 +125,13 @@ impl MfEncoder {
     pub fn new(p: &EncoderParams) -> anyhow::Result<Self> {
         init_com_and_mf()?;
         if hardware_failed() {
-            eprintln!("sr-win: hardware H.264 encoder failed earlier; using software");
+            log::info!("hardware H.264 encoder failed earlier; using software");
             return Self::new_software(p);
         }
         match Self::new_hardware(p) {
             Ok(e) => Ok(e),
             Err(e) => {
-                eprintln!("sr-win: hardware H.264 encoder unavailable ({e:#}); using software");
+                log::warn!("hardware H.264 encoder unavailable ({e:#}); using software");
                 Self::new_software(p)
             }
         }
@@ -145,7 +145,7 @@ impl MfEncoder {
             unsafe { CoCreateInstance(&CLSID_MSH264EncoderMFT, None, CLSCTX_INPROC_SERVER) }
                 .context("create MS H.264 encoder MFT")?;
         let e = Self::configure(mft, None, None, "software", p)?;
-        eprintln!("sr-win: using software H.264 encoder (Microsoft H.264 Encoder MFT)");
+        log::info!("using software H.264 encoder (Microsoft H.264 Encoder MFT)");
         Ok(e)
     }
 
@@ -196,7 +196,7 @@ impl MfEncoder {
             let name = friendly_name(&act);
             match Self::activate_hardware(&act, p) {
                 Ok(e) => {
-                    eprintln!("sr-win: using hardware H.264 encoder ({name})");
+                    log::info!("using hardware H.264 encoder ({name})");
                     return Ok(e);
                 }
                 Err(e) => {
@@ -278,7 +278,7 @@ impl MfEncoder {
             }
         };
         if let Err(e) = set_out(eAVEncH264VProfile_High) {
-            eprintln!("sr-win: {kind} encoder rejected High profile ({e}); trying Main");
+            log::warn!("{kind} encoder rejected High profile ({e}); trying Main");
             set_out(eAVEncH264VProfile_Main).context("SetOutputType (H.264 Main)")?;
         }
         set_input_type(&mft, in_id, p).context("SetInputType (NV12)")?;
@@ -406,10 +406,7 @@ impl MfEncoder {
         });
         if !ok && !self.force_keyframe_warned {
             // Unsupported by this encoder: request_keyframe is a no-op.
-            eprintln!(
-                "sr-win: {} encoder cannot force a keyframe; ignoring",
-                self.kind
-            );
+            log::warn!("{} encoder cannot force a keyframe; ignoring", self.kind);
             self.force_keyframe_warned = true;
         }
     }
@@ -693,7 +690,7 @@ pub fn create_software_encoder(p: &EncoderParams) -> anyhow::Result<Box<dyn Vide
 fn set_codec(c: &ICodecAPI, api: &GUID, v: VARIANT) {
     // SAFETY: COM call on a valid ICodecAPI.
     if let Err(e) = unsafe { c.SetValue(api, &v) } {
-        eprintln!("sr-win: encoder setting {api:?} rejected: {e}");
+        log::warn!("encoder setting {api:?} rejected: {e}");
     }
 }
 

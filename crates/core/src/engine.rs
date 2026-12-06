@@ -338,7 +338,7 @@ impl Engine {
         match started {
             Ok(p) => self.pipeline = Some(p),
             Err(e) => {
-                eprintln!("sr-core: capture start failed: {e:#}");
+                log::warn!("capture start failed: {e:#}");
                 self.lose_target();
             }
         }
@@ -470,7 +470,7 @@ impl Engine {
     /// Only allowed outside recording (the UI blocks it); ignored otherwise.
     fn apply_settings(&mut self, s: Settings) {
         if matches!(self.state(), RecState::Recording | RecState::Tail { .. }) {
-            eprintln!("sr-core: settings change during recording ignored");
+            log::warn!("settings change during recording ignored");
             return;
         }
         let before = (self.state() != RecState::NoTarget)
@@ -550,7 +550,7 @@ impl Engine {
     /// waiting for its first sample fails, otherwise the user is told once
     /// per outage that nothing is being buffered.
     fn encoder_unavailable(&mut self, e: anyhow::Error) {
-        eprintln!("sr-core: encoder unavailable: {e:#}");
+        log::warn!("encoder unavailable: {e:#}");
         let warned = std::mem::replace(&mut self.encoder_warned, true);
         if self.file.is_active() {
             self.file_failed(Notice::EncoderFailed);
@@ -562,7 +562,7 @@ impl Engine {
     /// Encoding failed: start a fresh stream with the next frame; a recording
     /// in progress is reported as failed.
     fn encoder_failed(&mut self, e: anyhow::Error) {
-        eprintln!("sr-core: encoder failed: {e:#}");
+        log::warn!("encoder failed: {e:#}");
         if let Some(p) = self.pipeline.as_mut() {
             p.reset_stream();
         }
