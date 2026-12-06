@@ -105,7 +105,7 @@ Same legend. Everything below is run on macOS 14 or later, with the bundle built
 
 ## Recording and playback
 - [ ] Verified by the user: live hotkey Start/Stop: the clip is saved as an `.mp4`, plays in QuickTime Player, and starts N seconds before the Start press (the pre-roll) and ends M seconds after Stop.
-- [ ] Verified by the user: the duration in QuickTime (Show Movie Inspector) matches the expected N + recording + M to within one frame.
+- [ ] Verified by the user: the duration in QuickTime (Show Movie Inspector) matches the expected N + recording + M to within one frame, plus a known shortfall: on macOS the last ~4 frames (≈130 ms at 30 fps) still in flight in the VideoToolbox encoder at Stop are not in the file (encoder latency; the encoder trait has no flush).
 - [ ] Verified by the user: after the process is killed in the middle of a recording, the file still opens and plays.
 - [ ] Verified by the user: the "Saved" banner appears after a recording, and clicking it reveals the file in Finder.
 - [ ] Verified by the user: the "Recording saved" notification appears under the name "Screen Replay"; clicking it reveals the file in Finder.

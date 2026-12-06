@@ -9,8 +9,10 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  test:
-    name: test (${{ matrix.os }})
+  # The bundles depend on this gate only: the tests below include desktop and
+  # hardware integration tests that a hosted runner may not support.
+  lint:
+    name: lint (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -24,11 +26,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-14]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
 
   bundle-macos:
     name: bundle (macOS universal)
-    needs: test
+    needs: lint
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +74,7 @@ jobs:
 
   bundle-windows:
     name: bundle (Windows installer)
-    needs: test
+    needs: lint
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

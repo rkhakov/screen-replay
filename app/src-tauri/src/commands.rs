@@ -660,10 +660,9 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::{mpsc, Arc, Mutex};
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
-    fn capture_permission_true_off_macos() {
-        assert!(get_capture_permission());
+    fn capture_permission_is_the_platform_answer() {
+        assert_eq!(get_capture_permission(), platform::screen_capture_allowed());
     }
 
     fn ui_indication() -> Indication {

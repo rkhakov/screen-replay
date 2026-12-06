@@ -6,7 +6,6 @@ pub use imp::*;
 #[cfg(windows)]
 mod imp {
     use sr_core::{CaptureSource, MonitorInfo};
-    use std::ffi::c_void;
     use std::io;
     use std::path::{Path, PathBuf};
     use tauri::WebviewWindow;
@@ -119,7 +118,7 @@ mod imp {
     }
 
     fn hwnd_of(w: &WebviewWindow) -> Option<HWND> {
-        w.hwnd().ok().map(|h| HWND(h.0 as *mut c_void))
+        w.hwnd().ok().map(|h| HWND(h.0))
     }
 }
 
@@ -138,7 +137,6 @@ mod imp {
         create_encoder, device_of_window, open_folder, play, primary_work_area, reveal_file,
         scale_of_device, watch_windows, window_thumbnail, work_area_of_device, Sound, WatchHandle,
     };
-    #[allow(unused_imports)] // used by the permission flow (macOS support, Task 8)
     pub use sr_mac::{open_privacy_settings, request_screen_capture, screen_capture_allowed};
 
     pub type WindowSystemImpl = sr_mac::MacWindowSystem;
