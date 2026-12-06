@@ -101,7 +101,7 @@ On macOS the settings and the log are in `~/Library/Application Support/ScreenRe
 cargo test --workspace
 ```
 
-Please also keep `cargo fmt --all` and `cargo clippy --workspace --all-targets` free of warnings. The manual acceptance checklist is in [`docs/acceptance.md`](docs/acceptance.md).
+Please also keep `cargo fmt --all` and `cargo clippy --workspace --all-targets` free of warnings. Every pull request runs fmt, clippy and the tests on Windows and macOS 14 in GitHub Actions (`.github/workflows/ci.yml`), and builds the Windows installer and the universal macOS `.dmg`, which you can download from the run's Artifacts. The manual acceptance checklist is in [`docs/acceptance.md`](docs/acceptance.md).
 
 ## Project layout
 
