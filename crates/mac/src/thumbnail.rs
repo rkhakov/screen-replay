@@ -130,13 +130,15 @@ fn capture_rgba(window_id: u32, width: u32, height: u32) -> anyhow::Result<(Vec<
 
 /// True when every pixel's RGB is ≤ 8 (alpha ignored).
 fn is_all_black(rgba: &[u8]) -> bool {
-    rgba.chunks_exact(4)
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
         .all(|p| p[0] <= 8 && p[1] <= 8 && p[2] <= 8)
 }
 
 /// Straight alpha from premultiplied RGBA (PNG stores straight alpha).
 fn unpremultiply(mut rgba: Vec<u8>) -> Vec<u8> {
-    for p in rgba.chunks_exact_mut(4) {
+    for p in rgba.as_chunks_mut::<4>().0 {
         let a = p[3] as u32;
         if a != 0 && a != 255 {
             for c in &mut p[..3] {
