@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Replace the text list in the "Окно" preset editor with a scrollable grid of cards showing a snapshot, icon, exe and title of each open window.
+**Goal:** Replace the text list in the "Window" preset editor with a scrollable grid of cards showing a snapshot, icon, exe and title of each open window.
 
 **Architecture:** sr-win gains a `thumbnail` module: `PrintWindow(PW_RENDERFULLCONTENT)` → GDI HALFTONE downscale → PNG bytes, plus the window icon as PNG. The app exposes one async command `window_thumbnail(id)` returning data-URLs. The settings UI renders cards at once from `list_windows` and lazily fills snapshots with limited concurrency.
 
@@ -16,7 +16,7 @@
 - Snapshots are never written to disk, log or settings.json. They live only in the settings page's memory.
 - Taking snapshots must not freeze the settings window. The Rust work runs off the async runtime (`tauri::async_runtime::spawn_blocking`). The UI keeps at most 3 snapshot requests in flight.
 - A window that cannot be snapshotted is still selectable. In that case:
-  - minimized → large icon + «Свёрнуто»;
+  - minimized → large icon + "Minimized";
   - failed or all-black → large icon only.
 - Thumbnails fit in 320×200 physical pixels, aspect ratio preserved. Icons are 32×32.
 - No external network assets. Icons are inline SVG. Keep the existing CSP and the `core:default` capability.
@@ -98,21 +98,21 @@
   - a row with the 16 px icon, the exe name, and the title on one line with ellipsis;
   - `title="exe — title"`.
 
-  Cards are `role="option"` in a `role="listbox"` container, focusable. Click, Enter and Space choose the window exactly as the current `choose()` does. The selected card is highlighted with the accent colour. The empty state «Нет открытых окон» stays. Columns fill the dialog width; the implementer picks the card min-width (about 170–200 px).
+  Cards are `role="option"` in a `role="listbox"` container, focusable. Click, Enter and Space choose the window exactly as the current `choose()` does. The selected card is highlighted with the accent colour. The empty state "No open windows" stays. Columns fill the dialog width; the implementer picks the card min-width (about 170–200 px).
 - [ ] **Step 2: lazy loading.**
   - Cards render immediately with a generic SVG placeholder in the preview box.
   - Snapshots are then fetched with at most 3 in flight, in list order.
-  - Each `loadWindowList` call bumps a generation counter. Results from an older generation are dropped. «Обновить» calls `loadWindowList`.
+  - Each `loadWindowList` call bumps a generation counter. Results from an older generation are dropped. "Refresh" calls `loadWindowList`.
 - [ ] **Step 3: result display.**
   - `image` → show it.
   - Otherwise show `icon` large (48 px), or the placeholder if there is no icon.
-  - `minimized` → caption «Свёрнуто» under the large icon.
+  - `minimized` → caption "Minimized" under the large icon.
   - `null` (window gone) → keep the placeholder.
   - The small row icon uses `icon` when present.
 - [ ] **Step 4: styling.** Both themes look right: use existing CSS variables only. Hover and focus-visible states follow the Windows 11 style already in `styles.css`. Animations respect `prefers-reduced-motion`.
 - [ ] **Step 5: verify in the real app.**
   1. Build a debug app (`cargo build -p screen-record`).
   2. Run it with a temporary `APPDATA`/settings location, never the user's real settings.json. Do not touch any running release `screen-record.exe`.
-  3. Open the editor for "+ Окно" with several windows open, including one minimized, in light and dark themes, and take screenshots.
+  3. Open the editor for "+ Window" with several windows open, including one minimized, in light and dark themes, and take screenshots.
   4. Save the screenshots to `.superpowers/sdd/2026-12-06-window-picker-previews/screens/`.
 - [ ] **Step 6:** Commit `feat: window picker shows snapshots as a card grid`.

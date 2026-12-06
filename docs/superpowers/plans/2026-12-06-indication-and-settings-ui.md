@@ -35,7 +35,7 @@
 ## Review focus
 
 1. **Stop during the tail.** Stop pressed with post-roll 0 goes Recording → Ready directly. The expected result is a stop sound, no "finishing" toast, a hidden pill, then "saved".
-2. **Recording without saving.** Recording ends in a failure (`RecordingInterrupted`, `SaveFailed`, `NoFrames`, `EncoderFailed`). The pill hides at once and does not show "Сохранено". The error toast shows even if `notify_saved` is false.
+2. **Recording without saving.** Recording ends in a failure (`RecordingInterrupted`, `SaveFailed`, `NoFrames`, `EncoderFailed`). The pill hides at once and does not show "Saved". The error toast shows even if `notify_saved` is false.
 3. **Indication changes during recording.** Changing indication or theme settings mid-recording must work. The engine-bound settings stay locked.
 4. **Autosave with an invalid field.** An invalid fps or a duplicate hotkey must not save the invalid value. Every other valid change still saves, and the error shows next to the field.
 5. **Pill monitor.** The pill goes to the monitor of the target. If no monitor is found (window not matched, monitor gone), it uses the primary monitor's work area. DPI other than 100% gives a correct size and margin.
@@ -54,8 +54,8 @@
   - `pub struct Indication { overlay: bool, overlay_corner: Corner, notify_start: bool, notify_stop: bool, notify_saved: bool, sounds: bool }`, with `#[serde(default)]` and the defaults from Global constraints.
   - `Settings.indication: Indication` and `Settings.theme: Theme`.
   - All of these derive `Debug, Clone, Copy (where possible), PartialEq, Eq, Serialize, Deserialize`, use `#[serde(rename_all = "snake_case")]`, and are re-exported from the crate root.
-  - `Notice::RecordingStarted`, text «Запись началась».
-  - `Notice::Finishing(u32)`, text «Остановлено — дописываю ещё {n} с».
+  - `Notice::RecordingStarted`, text "Recording started".
+  - `Notice::Finishing(u32)`, text "Stopped — finishing for {n} more s".
   - `pub fn Notice::is_error(&self) -> bool`. True for `SaveFailed`, `RecordingInterrupted`, `NoFrames` and `EncoderFailed`. The caller uses it to hide the pill.
 
 - [ ] Tests first:
@@ -106,7 +106,7 @@
   - `app/src-tauri/icons/finishing.png`: amber, same size and style as `recording.png`.
 - Modify:
   - `app/src-tauri/src/main.rs`: wrap the notifier, react to `on_state`.
-  - `app/src-tauri/src/tray.rs`: the third icon and the Tail header «Дописываю…».
+  - `app/src-tauri/src/tray.rs`: the third icon and the Tail header "Finishing…".
   - `app/src-tauri/tauri.conf.json`: the `indicator` window definition, or create it in code.
   - `app/src-tauri/capabilities/default.json`: only if needed.
 
@@ -140,11 +140,11 @@
   - Recompute the position on each ShowRecording.
 - JS gets `indicator://show` events with `{kind: "recording"|"finishing"|"saved", secs?}`:
   - recording: `REC mm:ss` ticking from the event time;
-  - finishing: countdown `Дописываю… m:ss`, floored at 0:00;
-  - saved: «Сохранено» for 2 s, then it asks Rust to hide (`indicator_hide` command) or emits.
+  - finishing: countdown `Finishing… m:ss`, floored at 0:00;
+  - saved: "Saved" for 2 s, then it asks Rust to hide (`indicator_hide` command) or emits.
   - Colors are fixed red, amber and green, readable on any background, and do not depend on the theme.
   - Respect `prefers-reduced-motion`; the only motion is a soft pulse of the red dot.
-- Tray: `RecState::Tail` uses `finishing.png` and the header «Дописываю…». Recording keeps `recording.png`.
+- Tray: `RecState::Tail` uses `finishing.png` and the header "Finishing…". Recording keeps `recording.png`.
 - Toasts:
   - The engine's notifier becomes a wrapper `AppNotifier` holding `Arc<Mutex<Settings>>` and an `AppHandle`. It applies `on_notice`: it toasts through `ToastNotifier` when told to, and runs the action on the main thread.
   - Start and finishing toasts come from `on_transition` and go through the same `ToastNotifier`.
@@ -180,30 +180,30 @@
   - `open_log_folder()` opens the log directory in Explorer.
 
 **UI requirements**, from spec §6:
-- **Layout.** Left sidebar of about 180 px with five sections, each with an inline SVG icon: Пресеты, Запись, Индикация, Хоткеи, Общие. The autosave status sits at the bottom of the sidebar. The right pane holds the section title and cards. The window's minimum size is fixed, and only the pane scrolls.
+- **Layout.** Left sidebar of about 180 px with five sections, each with an inline SVG icon: Presets, Recording, Indication, Hotkeys, General. The autosave status sits at the bottom of the sidebar. The right pane holds the section title and cards. The window's minimum size is fixed, and only the pane scrolls.
 - **Look.**
   - Windows 11 style: Segoe UI Variable/Segoe UI, 8 px radii, hairline borders, cards with rows (icon, label + hint, control on the right).
   - Toggle switches instead of checkboxes; segmented control for the corner and the theme; number steppers.
   - Accent color `#0067C0` in light, `#4CC2FF` in dark.
   - Light and dark palettes through CSS variables: `[data-theme=light|dark]` set from settings; for "system", follow `prefers-color-scheme` live.
   - Keyboard focus is visible.
-- **Пресеты.**
-  - A card per preset: type icon, name, target description, an «Активный» badge on the active one.
-  - Buttons: «Сделать активным» (hidden on the active one), «Изменить», «Удалить» (with a confirm dialog).
-  - An «Добавить» button with a menu: Окно / Область / Монитор.
+- **Presets.**
+  - A card per preset: type icon, name, target description, an "Active" badge on the active one.
+  - Buttons: "Make active" (hidden on the active one), "Edit", "Delete" (with a confirm dialog).
+  - An "Add" button with a menu: Window / Region / Monitor.
   - The empty state is an invitation with the same three buttons.
   - The preset editor dialog keeps its current behavior and fields but uses the new styling.
-- **Запись.** Запас до / после (s) with the memory estimate shown under them, Кадров/с, Курсор (toggle), Папка (path plus «Выбрать…»).
-- **Индикация.** Плашка (toggle) plus the corner segmented control, shown disabled when the pill is off; three toast toggles, each with a hint; Звук (toggle). An explanatory hint under the pill toggle: «В видео не попадает».
-- **Хоткеи.** Three capture fields with busy and invalid warnings, as now.
-- **Общие.** Тема (Системная / Светлая / Тёмная); Автозапуск; Журнал (path plus «Открыть папку»).
+- **Recording.** Pre-roll / post-roll (s) with the memory estimate shown under them, Frames/s, Cursor (toggle), Folder (path plus "Browse…").
+- **Indication.** Pill (toggle) plus the corner segmented control, shown disabled when the pill is off; three toast toggles, each with a hint; Sound (toggle). An explanatory hint under the pill toggle: "Not captured in the video".
+- **Hotkeys.** Three capture fields with busy and invalid warnings, as now.
+- **General.** Theme (System / Light / Dark); Autostart; Log (path plus "Open folder").
 - **Autosave.**
   - Debounce of about 400 ms after the last edit.
   - Engine fields go through `save_settings`; indication and theme go through `save_ui_settings`.
-  - The status reads «Сохраняю…», «Сохранено», or «Есть ошибки» (red).
+  - The status reads "Saving…", "Saved", or "There are errors" (red).
   - Field errors from `save_settings` show under the right field. An invalid field is not sent: keep the last valid value server-side, mark the field, and save the rest.
   - Preset add, edit and delete save immediately.
-- **While recording.** A banner, «Идёт запись — изменения недоступны до её окончания», shows on the engine-bound sections, and their controls are disabled. Индикация and Тема stay live.
+- **While recording.** A banner, "Recording in progress — changes are unavailable until it ends", shows on the engine-bound sections, and their controls are disabled. Indication and Theme stay live.
 
 - [ ] Tests first, Rust side:
   - `save_ui_settings` updates only indication and theme and works while `recording` is true (unit-test the pure helper that merges into Settings);

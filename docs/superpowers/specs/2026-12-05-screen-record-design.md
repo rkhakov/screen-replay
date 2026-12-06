@@ -1,139 +1,139 @@
-# Screen Record — дизайн
+# Screen Record — design
 
-Дата: 2026-12-05
-Статус: черновик на согласование
+Date: 2026-12-05
+Status: draft for approval
 
-## 1. Зачем это
+## 1. Why
 
-Приложение для записи экрана под Windows, главная особенность которого — **запас времени до и после**. Пользователь нажимает горячую клавишу «старт» — и в ролик попадают ещё N секунд *до* нажатия; нажимает «стоп» — запись идёт ещё M секунд. Так не теряется момент, который случился до того, как пользователь сообразил начать запись.
+A screen recording app for Windows whose main feature is **a time margin before and after**. The user presses the "start" hotkey, and the clip includes N more seconds from *before* the press; the user presses "stop", and recording continues for M more seconds. This way a moment that happened before the user realized they should start recording is not lost.
 
-Что пишут: в основном окна браузера и рабочих программ. Игры не нужны.
+What gets recorded: mostly browser windows and work programs. Games are not needed.
 
-Пользователь сам код править не планирует — код должен быть понятным и сопровождаемым, но выбор технологий за разработчиком.
+The user does not plan to edit the code themselves, so the code must be clear and maintainable, but the choice of technology is the developer's.
 
-## 2. Цели, не-цели, анти-цели
+## 2. Goals, non-goals, anti-goals
 
-**Цели**
-- Запись конкретного **окна** (основной режим), **области экрана** или **монитора целиком** (редко).
-- Горячие клавиши (глобальные, настраиваемые): старт записи, стоп записи, переключение на следующий пресет.
-- Настраиваемый запас «до» (N сек) и «после» (M сек); каждый можно выключить (0).
-- Пресеты цели записи; активен ровно один; переключение из трея или горячей клавишей.
-- Приложение живёт в трее, работает в фоне с минимальной нагрузкой.
-- Архитектура, допускающая перенос на macOS позже.
+**Goals**
+- Recording a specific **window** (the main mode), a **screen region** or a **whole monitor** (rare).
+- Global, configurable hotkeys: start recording, stop recording, switch to the next preset.
+- A configurable margin "before" (N s) and "after" (M s); each can be switched off (0).
+- Recording-target presets; exactly one is active; switching from the tray or by hotkey.
+- The app lives in the tray and works in the background with minimal load.
+- An architecture that allows a later port to macOS.
 
-**Не-цели (сейчас)**
-- Звук (ни системный, ни микрофон).
-- macOS (только заложить возможность).
-- Одновременная запись нескольких мониторов; область, пересекающая границу мониторов.
-- Игры, полноэкранный эксклюзивный режим.
-- Редактирование роликов, загрузка куда-либо, несколько одновременных буферов.
+**Non-goals (for now)**
+- Audio (neither system nor microphone).
+- macOS (only leave room for it).
+- Recording several monitors at once; a region that crosses a monitor boundary.
+- Games, exclusive fullscreen mode.
+- Clip editing, uploading anywhere, several simultaneous buffers.
 
-**Анти-цели (провал, даже если «работает»)**
-- **Молча записать не то окно.** Если пресет не может однозначно найти своё окно или что-то изменилось — сообщить пользователю и не писать, а не угадывать.
-- Заметная фоновая нагрузка на систему, пока приложение просто висит в трее.
-- Битые/непроигрываемые файлы при неожиданных событиях (закрыли окно, сменился размер).
+**Anti-goals (a failure even if it "works")**
+- **Silently recording the wrong window.** If a preset cannot find its window unambiguously, or something changed, tell the user and do not record, rather than guess.
+- Noticeable background load on the system while the app just sits in the tray.
+- Broken or unplayable files after unexpected events (the window is closed, the size changes).
 
-## 3. Ограничения
+## 3. Constraints
 
-- Windows 10 версии 1903+ и Windows 11 (нужен Windows Graphics Capture, далее WGC). Отключение жёлтой рамки захвата доступно на Windows 11 и Windows 10 20348+; на более старых рамка остаётся — это допустимо.
-- Стек: **Rust + Tauri 2** (выбран пользователем).
-- Выходной формат: **MP4, H.264**, без аудиодорожки.
+- Windows 10 version 1903+ and Windows 11 (Windows Graphics Capture, below WGC, is required). Turning off the yellow capture border is available on Windows 11 and Windows 10 20348+; on older versions the border stays, which is acceptable.
+- Stack: **Rust + Tauri 2** (chosen by the user).
+- Output format: **MP4, H.264**, with no audio track.
 
-## 4. Подходы (рассмотрены)
+## 4. Approaches (considered)
 
-| Подход | Плюсы | Минусы | Итог |
+| Approach | Pros | Cons | Result |
 |---|---|---|---|
-| **Rust + Tauri** | Лёгкое фоновое приложение (~10 МБ), готовые crate'ы захвата под Windows (WGC) и macOS (ScreenCaptureKit), трей и глобальные хоткеи в Tauri на обеих ОС | Rust сложнее для правок вручную; кодирование через Media Foundation многословно | **Выбран** — самый короткий путь к macOS |
-| C# / .NET 8 + Avalonia | Удобный доступ к Windows API, Avalonia есть на macOS | Захват на macOS через Swift-прослойку — перенос сложнее | Отклонён |
-| C++ / Qt | Полный контроль, родной кроссплатформенный UI | Самый долгий и дорогой путь для небольшого приложения | Отклонён |
-| Electron | — | Тяжёлый для постоянного фона, неудобный кольцевой буфер | Отброшен |
-| ffmpeg gdigrab | — | Не захватывает перекрытые окна | Отброшен |
+| **Rust + Tauri** | A light background app (~10 MB), ready-made capture crates for Windows (WGC) and macOS (ScreenCaptureKit), tray and global hotkeys in Tauri on both OSes | Rust is harder to edit by hand; encoding through Media Foundation is verbose | **Chosen** — the shortest path to macOS |
+| C# / .NET 8 + Avalonia | Convenient access to Windows APIs, Avalonia exists on macOS | Capture on macOS needs a Swift layer, so porting is harder | Rejected |
+| C++ / Qt | Full control, a native cross-platform UI | The longest and most expensive path for a small app | Rejected |
+| Electron | — | Heavy for a permanent background process, an awkward ring buffer | Dropped |
+| ffmpeg gdigrab | — | Does not capture covered windows | Dropped |
 
-## 5. Поведение (решено с пользователем)
+## 5. Behavior (decided with the user)
 
-### 5.1 Пресеты
-- Пресет описывает цель записи. Типы: **окно**, **область**, **монитор**.
-- Пресет-окно хранит **имя программы** (exe, напр. `chrome.exe`) и **часть заголовка окна** (подстрока). Поддерживаются несколько окон одной программы — выбор именно окна, не приложения.
-- Активен **ровно один** пресет. Старт/стоп всегда относятся к активному.
-- Переключение: меню трея или хоткей «следующий пресет» (по кругу), с уведомлением об имени нового пресета.
-- При переключении фоновый буфер **сбрасывается** (запас «до» набирается заново).
-- Во время записи (включая «хвост») переключение пресета **не срабатывает** (с уведомлением).
+### 5.1 Presets
+- A preset describes a recording target. Types: **window**, **region**, **monitor**.
+- A window preset stores the **program name** (exe, e.g. `chrome.exe`) and a **part of the window title** (a substring). Several windows of one program are supported: what is chosen is the window, not the application.
+- Exactly **one** preset is active. Start/stop always refer to the active one.
+- Switching: the tray menu or the "next preset" hotkey (cyclic), with a notification naming the new preset.
+- When switching, the background buffer is **reset** (the "before" margin is gathered anew).
+- During a recording (including the "tail") preset switching **does not work** (with a notification).
 
-### 5.2 Поиск окна
-- Выполняется при активации пресета (старт приложения, переключение).
-- Ровно одно совпадение (exe совпадает, заголовок содержит подстроку, без учёта регистра) → окно привязывается, буфер стартует.
-- Ноль или больше одного совпадения → **ничего не угадывать**: уведомление «Пресет "…" не нашёл окно — настройте заново»; хоткей «старт» не пишет, а повторяет уведомление.
-- После привязки окно отслеживается по его идентификатору (HWND) до конца сессии; смена заголовка (например, переключение вкладок браузера) изменением **не** считается.
-- При создании пресета пользователь выбирает окно из списка открытых окон; подстрока заголовка подставляется автоматически и редактируется вручную (чтобы оставить устойчивую часть).
-- *(Решение разработчика)* **Повторный поиск.** Пока пресет в состоянии «окно не найдено» (приложение запустилось раньше браузера, окно закрыли и открыли заново), приложение следит за появлением/переименованием окон через системные события Windows (WinEvent hook, без опроса) и привязывается автоматически, как только совпадение становится ровно одно — с уведомлением «Пресет "…" нашёл окно». Нажатие «старт» в этом состоянии тоже повторяет поиск. Правило «не угадывать» сохраняется: при нескольких совпадениях привязки нет.
+### 5.2 Window lookup
+- Done when a preset is activated (app start, switching).
+- Exactly one match (the exe matches, the title contains the substring, case-insensitive) → the window is bound and the buffer starts.
+- Zero or more than one match → **guess nothing**: the notification "Preset "…" did not find its window — set it up again"; the "start" hotkey does not record but repeats the notification.
+- Once bound, the window is tracked by its handle (HWND) until the end of the session; a title change (for example, switching browser tabs) does **not** count as a change.
+- When creating a preset the user picks the window from the list of open windows; the title substring is filled in automatically and can be edited by hand (to keep the stable part).
+- *(Developer's decision)* **Repeated lookup.** While a preset is in the "window not found" state (the app started before the browser, the window was closed and opened again), the app watches for windows appearing/being renamed through Windows system events (a WinEvent hook, no polling) and binds automatically as soon as there is exactly one match, with the notification "Preset "…" found the window". Pressing "start" in this state also repeats the lookup. The "do not guess" rule stays: with several matches there is no binding.
 
-### 5.3 Фоновый буфер и запись
-- Пока пресет активен и цель найдена, приложение непрерывно пишет цель в **кольцевой буфер в памяти** из уже закодированных фрагментов (по ключевым кадрам, интервал ~1 с).
-- Точность запаса «до» — до интервала ключевых кадров (при N=60 получится 60–61 с). Пользователь в курсе.
-- «Старт»: содержимое буфера становится началом ролика, дальше запись идёт **напрямую на диск** (длина записи не ограничена памятью).
-- «Стоп»: запись продолжается ещё M секунд, затем файл финализируется.
-- Если N = 0, буфер не ведётся вовсе (нулевая фоновая нагрузка); если M = 0 — запись завершается сразу.
-- Запас «до» и «после» — **общие настройки** для всех пресетов. *(Решение разработчика)* Максимум каждого — 300 с; в настройках показывается примерный объём памяти под буфер.
-- *(Решение разработчика)* **Буфер не прерывается записью.** Один поток кодирования одновременно кормит и кольцевой буфер, и запись на диск. Поэтому «старт» сразу после сохранения предыдущего ролика снова даёт полные N секунд (они могут перекрываться с концом прошлого ролика).
-- *(Решение разработчика)* **Устойчивость к сбоям.** Запись на диск идёт в формате фрагментированного MP4: при падении приложения, отключении питания или сне файл остаётся проигрываемым, теряются максимум последние 1–2 с.
+### 5.3 Background buffer and recording
+- While a preset is active and its target is found, the app continuously records the target into an **in-memory ring buffer** of already encoded fragments (split at keyframes, an interval of ~1 s).
+- The accuracy of the "before" margin is up to the keyframe interval (with N=60 it comes out at 60–61 s). The user is aware of this.
+- "Start": the buffer content becomes the beginning of the clip, then recording goes **straight to disk** (the recording length is not limited by memory).
+- "Stop": recording continues for M more seconds, then the file is finalized.
+- If N = 0 the buffer is not kept at all (zero background load); if M = 0 recording ends at once.
+- The "before" and "after" margins are **common settings** for all presets. *(Developer's decision)* The maximum of each is 300 s; the settings show an approximate amount of memory for the buffer.
+- *(Developer's decision)* **The buffer is not interrupted by recording.** One encoding thread feeds both the ring buffer and the disk recording at once. So "start" right after the previous clip is saved gives the full N seconds again (they may overlap with the end of the previous clip).
+- *(Developer's decision)* **Crash resilience.** Disk recording uses the fragmented MP4 format: if the app crashes, power is cut or the machine sleeps, the file stays playable and at most the last 1–2 s are lost.
 
-### 5.4 Пограничные случаи
-- **Окно перекрыто другим окном** — запись продолжается нормально (WGC отдаёт содержимое окна).
-- **Окно свёрнуто** — в ролик идёт последний кадр; уведомление «Окно свёрнуто — на записи его не видно».
-- **Окно закрыто** — если идёт запись, она сохраняется; буфер останавливается; уведомление. Пресет переходит в состояние «окно не найдено».
-- **Меню, выпадающие списки, подсказки, всплывающие диалоги** — в режиме «окно» в запись **не попадают** (это отдельные системные окна). Решение пользователя: так и задумано — режим «окно» пишет строго выбранное окно. Кому нужно «как на экране» — режим «область»/«монитор».
-- **Изменился размер окна во время записи** — размер ролика зафиксирован; новые кадры вписываются в него с сохранением пропорций (поля чёрные).
-- *(Решение разработчика)* **Изменился размер окна вне записи** — когда размер устоялся (~2 с без изменений), буфер перезапускается под новый размер; накопленный запас «до» теряется и набирается заново, с уведомлением «Размер окна изменился — запас "до" набирается заново». Иначе ролик, начатый через час после ресайза, был бы весь с полями.
-- **Окно переехало на другой монитор** — захват продолжается.
+### 5.4 Edge cases
+- **The window is covered by another window** — recording continues normally (WGC delivers the window's content).
+- **The window is minimized** — the last frame goes into the clip; the notification "Window minimized — it is not visible in the recording".
+- **The window is closed** — if a recording is running it is saved; the buffer stops; a notification. The preset moves to the "window not found" state.
+- **Menus, drop-downs, tooltips, popup dialogs** — in "window" mode they are **not** included in the recording (they are separate system windows). User's decision: this is by design — the "window" mode records strictly the chosen window. Whoever needs "as on screen" uses the "region"/"monitor" mode.
+- **The window was resized during recording** — the clip size is fixed; new frames are fitted into it keeping their proportions (black padding).
+- *(Developer's decision)* **The window was resized outside a recording** — once the size has settled (~2 s with no changes), the buffer restarts for the new size; the accumulated "before" margin is lost and gathered anew, with the notification "The window size changed — the "before" margin is being gathered again". Otherwise a clip started an hour after a resize would be padded all over.
+- **The window moved to another monitor** — capture continues.
 
-### 5.5 Сохранение
-- Папка в настройках, по умолчанию `%USERPROFILE%\Videos\ScreenRecord`.
-- Имя: `<имя пресета>_ГГГГ-ММ-ДД_ЧЧ-ММ-СС.mp4` (время нажатия «старт»).
-- После сохранения — уведомление Windows; клик открывает Проводник с выделенным файлом.
+### 5.5 Saving
+- The folder is in the settings, by default `%USERPROFILE%\Videos\ScreenRecord`.
+- Name: `<preset name>_YYYY-MM-DD_HH-MM-SS.mp4` (the time "start" was pressed).
+- After saving, a Windows notification; clicking it opens File Explorer with the file selected.
 
-### 5.6 Качество
-- 30 кадров/с по умолчанию, настраивается (до 60).
-- Кодирование H.264 аппаратно (через видеокарту), при недоступности — программный кодировщик Media Foundation.
-- Курсор пишется по умолчанию, отключается в настройках.
+### 5.6 Quality
+- 30 frames/s by default, configurable (up to 60).
+- H.264 encoding in hardware (on the graphics card); if unavailable, the Media Foundation software encoder.
+- The cursor is recorded by default and can be turned off in the settings.
 
-## 6. Архитектура (решения разработчика, можно пересмотреть)
+## 6. Architecture (developer's decisions, can be revisited)
 
-### 6.1 Модули
-Платформо-зависимое изолировано за трейтами, чтобы перенос на macOS сводился к новым реализациям.
+### 6.1 Modules
+Platform-dependent code is isolated behind traits, so that a port to macOS comes down to new implementations.
 
-- `capture` — трейт `CaptureSource` (кадры BGRA/текстуры + события: свёрнуто, закрыто, размер изменён). Реализация Windows на WGC (crate `windows-capture` или прямой `windows` crate).
-- `encoder` — трейт `VideoEncoder`: кадры → закодированные H.264-сэмплы с метками времени. Реализация Windows на Media Foundation (аппаратный MFT, fallback программный).
-- `ringbuffer` — кольцевой буфер закодированных групп кадров (GOP), обрезка по длительности N. Платформонезависим, покрыт тестами.
-- `muxer` — запись фрагментированного MP4 (fMP4) из H.264-сэмплов, платформонезависимо (готовый crate или собственный писатель — на выбор разработчика). Требование: файл проигрывается стандартным плеером Windows и браузером и остаётся проигрываемым после аварийного завершения.
-- `recorder` — конечный автомат: `Idle → Buffering → Recording → Tail → Saving → Buffering`, плюс `TargetNotFound`. Платформонезависим, покрыт тестами.
-- `frame_pacer` — WGC отдаёт кадры только при изменениях; модуль выдаёт кодировщику постоянный FPS, повторяя последний кадр.
-- `presets` — модель пресетов, поиск окна (сопоставление вынесено в чистую функцию, тестируемую без ОС), перечисление окон/мониторов (платформенная часть).
-- `hotkeys`, `tray`, `notifications` — через плагины Tauri (`global-shortcut`, tray API, `notification`). Уведомление с кликом «открыть папку» может потребовать Windows-специфичного кода.
-- `settings` — JSON в `%APPDATA%\ScreenRecord\settings.json`.
-- UI (окно настроек) — веб-страница в Tauri: список пресетов, создание/редактирование, хоткеи, N/M, FPS, курсор, папка.
+- `capture` — the trait `CaptureSource` (BGRA frames/textures plus events: minimized, closed, resized). The Windows implementation uses WGC (the `windows-capture` crate or the `windows` crate directly).
+- `encoder` — the trait `VideoEncoder`: frames → encoded H.264 samples with timestamps. The Windows implementation uses Media Foundation (a hardware MFT, with a software fallback).
+- `ringbuffer` — a ring buffer of encoded groups of pictures (GOPs), trimmed to duration N. Platform-independent, covered by tests.
+- `muxer` — writes fragmented MP4 (fMP4) from H.264 samples, platform-independent (a ready crate or a custom writer, at the developer's choice). Requirement: the file plays in the standard Windows player and in a browser and stays playable after an abnormal termination.
+- `recorder` — a state machine: `Idle → Buffering → Recording → Tail → Saving → Buffering`, plus `TargetNotFound`. Platform-independent, covered by tests.
+- `frame_pacer` — WGC delivers frames only on changes; this module gives the encoder a constant FPS by repeating the last frame.
+- `presets` — the preset model, window lookup (matching is extracted into a pure function testable without the OS), enumeration of windows/monitors (the platform part).
+- `hotkeys`, `tray`, `notifications` — through Tauri plugins (`global-shortcut`, the tray API, `notification`). A notification with a "open folder" click may need Windows-specific code.
+- `settings` — JSON in `%APPDATA%\ScreenRecord\settings.json`.
+- UI (the settings window) — a web page in Tauri: the preset list, creation/editing, hotkeys, N/M, FPS, cursor, folder.
 
-### 6.2 Область и монитор
-- Монитор — WGC-захват монитора.
-- Область — захват монитора + обрезка до прямоугольника. Область выбирается полупрозрачным оверлеем поверх монитора (выделение мышью). Хранится как идентификатор монитора + прямоугольник.
-- Если монитор пресета не найден или его разрешение изменилось — то же правило, что для окон: уведомление и «настройте заново».
+### 6.2 Region and monitor
+- A monitor is a WGC monitor capture.
+- A region is a monitor capture plus a crop to a rectangle. The region is chosen with a semi-transparent overlay over the monitor (a mouse selection). It is stored as a monitor identifier plus a rectangle.
+- If the preset's monitor is not found or its resolution changed, the same rule applies as for windows: a notification and "set it up again".
 
-### 6.3 Прочее
-- Одна копия приложения (single instance).
-- Если горячую клавишу не удалось зарегистрировать (занята другой программой) — сообщить в окне настроек.
-- Нажатие «старт» во время записи/хвоста и «стоп» вне записи игнорируются.
-- Автозапуск с Windows — опция в настройках, выключена по умолчанию.
-- Сборка установщика через Tauri bundler (NSIS); подпись кода не требуется на этом этапе.
+### 6.3 Other
+- One copy of the app (single instance).
+- If a hotkey could not be registered (taken by another program), report it in the settings window.
+- Pressing "start" during a recording/tail and "stop" outside a recording are ignored.
+- Autostart with Windows is an option in the settings, off by default.
+- The installer is built with the Tauri bundler (NSIS); code signing is not required at this stage.
 
-## 7. Оценка ресурсов
-- Буфер 60 с при 1080p/30fps ≈ 6–8 Мбит/с → ~50–60 МБ памяти.
-- Аппаратное кодирование: нагрузка на CPU в фоне — единицы процентов.
+## 7. Resource estimate
+- A 60 s buffer at 1080p/30fps ≈ 6–8 Mbit/s → ~50–60 MB of memory.
+- Hardware encoding: background CPU load is a few percent.
 
-## 8. Тестирование
-- Модульные тесты: кольцевой буфер (обрезка по длительности, выравнивание по ключевым кадрам), автомат `recorder`, сопоставление окон, именование файлов, сериализация настроек.
-- Ручная проверка на реальной Windows: перекрытие, сворачивание, закрытие окна, смена размера, переезд на другой монитор, N/M = 0, проигрывание результата.
+## 8. Testing
+- Unit tests: the ring buffer (trimming by duration, alignment to keyframes), the `recorder` state machine, window matching, file naming, settings serialization.
+- Manual checks on real Windows: covering, minimizing, closing the window, resizing, moving to another monitor, N/M = 0, playing the result.
 
-## 9. Оставлено разработчику
-- Конкретные crate'ы для WGC и MP4-муксинга.
-- Битрейт по умолчанию, интервал ключевых кадров (≤ 1–2 с).
-- Внешний вид окна настроек и оверлея выбора области.
-- Хоткеи по умолчанию (не должны конфликтовать с распространёнными сочетаниями).
+## 9. Left to the developer
+- The specific crates for WGC and MP4 muxing.
+- The default bitrate, the keyframe interval (≤ 1–2 s).
+- The look of the settings window and of the region selection overlay.
+- Default hotkeys (they must not conflict with common combinations).

@@ -1,39 +1,39 @@
-# Превью окон в выборе окна — короткий дизайн
+# Window previews in the window picker — short design
 
-Дата: 2026-12-06. Основа: `2026-12-05-screen-record-design.md` и `2026-12-06-indication-and-settings-ui-design.md`.
+Date: 2026-12-06. Builds on `2026-12-05-screen-record-design.md` and `2026-12-06-indication-and-settings-ui-design.md`.
 
-**Зачем.** В редакторе пресета «Окно» открытые окна выбираются из текстового списка (exe и заголовок). Когда у программы несколько окон с похожими заголовками, по тексту трудно понять, какое нужно. Пользователь хочет узнавать окно по картинке.
+**Why.** In the "Window" preset editor, open windows are chosen from a text list (exe and title). When a program has several windows with similar titles, it is hard to tell by text which one is needed. The user wants to recognize a window by its picture.
 
-**Цель.** Одного взгляда на область выбора хватает, чтобы найти нужное окно.
-**Не цель:** живое (обновляющееся) превью, поиск или фильтр по окнам.
-**Анти-цели:**
-- снимки куда-то сохраняются: на диск, в лог, в settings.json;
-- окно настроек зависает, пока снимаются окна;
-- превью мешает выбрать окно, которое снять не удалось.
+**Goal.** One glance at the picker area is enough to find the right window.
+**Non-goal:** a live (updating) preview, search or a filter over windows.
+**Anti-goals:**
+- Snapshots get stored somewhere: on disk, in the log, in settings.json.
+- The settings window freezes while windows are being captured.
+- The preview gets in the way of choosing a window that could not be captured.
 
-## Что строим (утверждено пользователем: вариант A)
-- **Вид.** Вместо списка — область фиксированной высоты (≈ 3 ряда карточек) с прокруткой внутри. В ней сетка карточек, как в Alt+Tab.
-- **Карточка:**
-  - снимок окна (≈ 240 px по ширине, пропорции окна, вписан в рамку 16:10);
-  - под ним иконка программы, имя exe и заголовок в одну строку с многоточием;
-  - полный «exe — заголовок» во всплывающей подсказке.
-- **Выбор** работает как сейчас: клик, Enter или пробел заполняют exe, часть заголовка и имя. Выбранная карточка подсвечена. Карточки доступны с клавиатуры.
-- **Загрузка.** Сначала сразу появляются карточки с иконкой-заглушкой. Снимки догружаются по одному асинхронно, окно не замирает.
-- Рядом с областью — кнопка «Обновить»: заново читает список и снимки.
-- **Если снимка нет:**
-  - свёрнутое окно → на месте снимка крупная иконка программы и подпись «Свёрнуто»;
-  - снять не удалось или снимок полностью чёрный (бывает у игр и окон с аппаратным ускорением) → крупная иконка без подписи.
+## What we build (approved by the user: option A)
+- **Look.** Instead of a list, an area of fixed height (about 3 rows of cards) that scrolls inside. It holds a grid of cards, like Alt+Tab.
+- **Card:**
+  - a window snapshot (about 240 px wide, the window's proportions, fitted into a 16:10 frame);
+  - below it the program icon, the exe name and the title on one line with an ellipsis;
+  - the full "exe — title" in a tooltip.
+- **Selection** works as now: a click, Enter or space fills in the exe, the title part and the name. The selected card is highlighted. Cards are reachable from the keyboard.
+- **Loading.** Cards with a placeholder icon appear first, immediately. Snapshots are filled in one by one, asynchronously, so the window does not freeze.
+- Next to the area there is a "Refresh" button: it re-reads the list and the snapshots.
+- **If there is no snapshot:**
+  - a minimized window → a large program icon and the caption "Minimized" in place of the snapshot;
+  - capture failed or the snapshot is entirely black (happens with games and hardware-accelerated windows) → a large icon with no caption.
 
-  Выбрать такое окно можно как обычно.
-- Снимки живут только в памяти окна настроек и пропадают при его закрытии.
+  Such a window can be selected as usual.
+- Snapshots live only in the settings window's memory and vanish when it is closed.
 
-## Подходы
-- **Статичный снимок (выбран).** Один раз снять каждое окно через `PrintWindow(PW_RENDERFULLCONTENT)`, уменьшить и отдать в UI как PNG. Просто, не зависит от вёрстки, прокрутка и диалог работают как обычно.
-- **Живые DWM-превью** (`DwmRegisterThumbnail`, как в Alt+Tab): Windows рисует их поверх нашего HWND по координатам. Их пришлось бы синхронизировать с прокруткой, диалогом и DPI, а для выбора окна живая картинка почти ничего не даёт. Отклонено.
-- **Снимок через WGC** (уже используется для записи): тяжелее на одно окно и на части систем мигает жёлтой рамкой захвата. Отклонено.
+## Approaches
+- **A static snapshot (chosen).** Capture each window once via `PrintWindow(PW_RENDERFULLCONTENT)`, scale it down and hand it to the UI as a PNG. Simple, independent of layout, and scrolling and the dialog work as usual.
+- **Live DWM thumbnails** (`DwmRegisterThumbnail`, as in Alt+Tab): Windows draws them over our HWND at given coordinates. They would have to be synchronized with scrolling, the dialog and DPI, and a live picture adds almost nothing for choosing a window. Rejected.
+- **A snapshot via WGC** (already used for recording): heavier per window and on some systems flashes the yellow capture border. Rejected.
 
-## Решения исполнителю / мои
-- Мой выбор:
-  - PNG-кодирование крейтом `png`, передача в UI как data-URL;
-  - иконка берётся из окна (`WM_GETICON` / класс окна); если её нет — общая иконка-заглушка.
-- Остаётся исполнителю: точный размер карточек, число колонок (по ширине диалога) и сколько снимков делать параллельно (не больше 2–3 одновременно).
+## Decisions for the implementer / mine
+- My choice:
+  - PNG encoding with the `png` crate, passed to the UI as a data URL;
+  - the icon is taken from the window (`WM_GETICON` / window class); if there is none, a common placeholder icon.
+- Left to the implementer: the exact card size, the number of columns (by dialog width) and how many snapshots to take in parallel (no more than 2–3 at once).

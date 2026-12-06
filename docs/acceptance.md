@@ -1,72 +1,72 @@
-# Приёмочный чек-лист Screen Record
+# Backreel acceptance checklist
 
-Легенда: [x] автоматически проверено Claude; [ ] проверяет пользователь.
+Legend: [x] verified automatically by Claude; [ ] verified by the user.
 
-## Сборка и автоматические проверки
-- [x] `cargo fmt --all`, `cargo clippy --workspace --all-targets` и `--release`: без предупреждений.
-- [x] `cargo test --workspace`: все тесты зелёные (25 + 90 + 34 + 18 + 5 + 7 + 5, 1 ignored).
-- [x] `cargo tauri build`: собран NSIS-установщик (путь от корня репозитория) `target/release/bundle/nsis/Screen Record_0.1.0_x64-setup.exe` (2.39 MiB). Установщик на этой машине НЕ запускался.
-- [x] Release-сборка использует AUMID `com.screenrecord.app`, debug — PowerShell AUMID (проверено по коду и сборкой обоих профилей).
+## Build and automated checks
+- [x] `cargo fmt --all`, `cargo clippy --workspace --all-targets` and `--release`: no warnings.
+- [x] `cargo test --workspace`: all tests green (25 + 90 + 34 + 18 + 5 + 7 + 5, 1 ignored).
+- [x] `cargo tauri build`: the NSIS installer was built (path from the repository root) `target/release/bundle/nsis/Backreel_0.1.0_x64-setup.exe` (2.39 MiB). The installer was NOT run on this machine.
+- [x] The release build uses the AUMID `com.screenrecord.app`, the debug build uses the PowerShell AUMID (checked in the code and by building both profiles).
 
-## Установщик
-- [ ] Проверяет пользователь: установка из `Screen Record_0.1.0_x64-setup.exe` проходит без ошибок, в меню «Пуск» появляется ярлык «Screen Record».
-- [ ] Проверяет пользователь: запуск из меню «Пуск» — иконка в трее, окно настроек открывается из трея.
-- [ ] Проверяет пользователь: удаление через «Приложения» убирает программу и ярлык.
-- [ ] Проверяет пользователь: первый запуск (нет `%APPDATA%\ScreenRecord\settings.json` или в нём нет пресетов) сразу открывает окно настроек.
-- [ ] Проверяет пользователь: журнал диагностики пишется в `%APPDATA%\ScreenRecord\screen-record.log` (при 1 МБ переносится в `screen-record.log.old`).
+## Installer
+- [ ] Verified by the user: installing from `Backreel_0.1.0_x64-setup.exe` finishes without errors, and a "Backreel" shortcut appears in the Start menu.
+- [ ] Verified by the user: launching from the Start menu puts an icon in the tray, and the settings window opens from the tray.
+- [ ] Verified by the user: uninstalling through "Apps" removes the program and the shortcut.
+- [ ] Verified by the user: the first launch (no `%APPDATA%\ScreenRecord\settings.json`, or no presets in it) opens the settings window right away.
+- [ ] Verified by the user: the diagnostic log is written to `%APPDATA%\ScreenRecord\screen-record.log` (at 1 MB it is rotated to `screen-record.log.old`).
 
-## Уведомления и воспроизведение
-- [ ] Проверяет пользователь: тост виден от имени «Screen Record»; клик по нему открывает Проводник с выделенным файлом. Release-тосты появляются только у установленного приложения (нужен ярлык в меню «Пуск»); exe, запущенный прямо из `target/`, тостов не показывает — это не дефект.
-- [ ] Проверяет пользователь: ролик воспроизводится в «Кино и ТВ», Edge и Chrome.
-- [ ] Проверяет пользователь: длительность в свойствах файла (Проводник / «Кино и ТВ») совпадает с ожидаемой N + запись + M с точностью до одного кадра (короче на кадр — известная особенность, не дефект).
-- [ ] Проверяет пользователь: после аварийного завершения процесса (kill) посреди записи файл открывается и проигрывается.
+## Notifications and playback
+- [ ] Verified by the user: the toast is shown under the name "Backreel"; clicking it opens File Explorer with the file selected. Release toasts appear only for the installed app (a Start menu shortcut is required); an exe launched straight from `target/` shows no toasts, which is not a defect.
+- [ ] Verified by the user: the clip plays in Movies & TV, Edge and Chrome.
+- [ ] Verified by the user: the duration in the file properties (File Explorer / Movies & TV) matches the expected N + recording + M to within one frame (one frame shorter is a known quirk, not a defect).
+- [ ] Verified by the user: after the process is killed in the middle of a recording, the file still opens and plays.
 
-## Трей и настройки
-- [ ] Проверяет пользователь: меню трея, иконки (обычная и «идёт запись») и пункт «Выход» (процесс завершается).
-- [ ] Проверяет пользователь: меню трея, открытое в момент смены состояния (старт/стоп/хвост/смена пресета), корректно обновляется.
-- [ ] Проверяет пользователь: `pick_folder` открывает выбор папки и сохраняет выбранный путь.
-- [ ] Проверяет пользователь: автозапуск включается/выключается, после перезахода в систему приложение стартует в трее.
-- [ ] Проверяет пользователь: второй запуск приложения не создаёт второй экземпляр, а показывает окно настроек.
-- [ ] Проверяет пользователь: смена пресета хоткеем и из трея работает; во время записи смена запрещена.
+## Tray and settings
+- [ ] Verified by the user: the tray menu, the icons (normal and "recording") and the "Quit" item (the process ends).
+- [ ] Verified by the user: a tray menu that is open when the state changes (start/stop/tail/preset change) updates correctly.
+- [ ] Verified by the user: `pick_folder` opens the folder picker and saves the chosen path.
+- [ ] Verified by the user: autostart can be switched on and off, and after signing out and back in the app starts in the tray.
+- [ ] Verified by the user: a second launch does not create a second instance and shows the settings window instead.
+- [ ] Verified by the user: switching the preset by hotkey and from the tray works; switching is refused during a recording.
 
-## Захват
-- [ ] Проверяет пользователь: жёлтой рамки захвата нет; флаг курсора включает/выключает курсор в ролике.
-- [ ] Проверяет пользователь: оверлей выбора региона корректен при DPI ≠ 100% и на каждом мониторе.
-- [ ] Проверяет пользователь: перенос записываемого окна на другой монитор — запись продолжается.
-- [ ] Проверяет пользователь: окно, перекрытое другим окном, пишется нормально.
-- [ ] Проверяет пользователь: свёрнутое окно — тост, в ролике последний кадр.
-- [ ] Проверяет пользователь: закрытое во время записи окно — файл сохранён, тост; повторное открытие окна — тост «нашёл окно», привязка восстановлена.
-- [ ] Проверяет пользователь: ресайз вне записи — тост, следующий ролик в новом размере без полей.
-- [ ] Проверяет пользователь: ресайз во время записи — ролик остаётся прежнего размера, добавляются поля.
-- [ ] Проверяет пользователь: в браузере переключение вкладок не влияет на привязку.
-- [ ] Проверяет пользователь: запись монитора 4K и ультраширокого (например 5120×1440) — ролик записывается (кадр уменьшается до ширины не более 4096), без ошибок кодировщика; CPU в простое записать в отчёт.
-- [ ] Проверяет пользователь: сон/пробуждение компьютера во время набора буфера (N > 0) — после пробуждения буфер снова пишется, следующая запись сохраняется.
-- [ ] Проверяет пользователь: пресет «Область» после смены разрешения монитора — тост «Монитор пресета … изменился»; после повторной настройки области запись работает.
+## Capture
+- [ ] Verified by the user: there is no yellow capture border; the cursor flag turns the cursor in the clip on and off.
+- [ ] Verified by the user: the region selection overlay is correct at DPI other than 100% and on every monitor.
+- [ ] Verified by the user: moving the recorded window to another monitor: recording continues.
+- [ ] Verified by the user: a window covered by another window is recorded normally.
+- [ ] Verified by the user: a minimized window gives a toast, and the clip holds the last frame.
+- [ ] Verified by the user: a window closed during recording: the file is saved and a toast appears; when the window is opened again, a "found the window" toast appears and the binding is restored.
+- [ ] Verified by the user: a resize outside a recording gives a toast, and the next clip has the new size without padding.
+- [ ] Verified by the user: a resize during a recording: the clip keeps its original size and padding is added.
+- [ ] Verified by the user: in a browser, switching tabs does not affect the binding.
+- [ ] Verified by the user: recording a 4K and an ultrawide monitor (for example 5120×1440) works (the frame is scaled down to at most 4096 wide) with no encoder errors; note the idle CPU in the report.
+- [ ] Verified by the user: sleep/wake of the computer while the buffer is filling (N > 0): after waking the buffer is filled again and the next recording is saved.
+- [ ] Verified by the user: a "Region" preset after the monitor resolution changes: a toast "The monitor of preset … changed"; after the region is set up again, recording works.
 
-## Нагрузка
-- [ ] Проверяет пользователь: при N=0 в Диспетчере задач нагрузки в простое нет (CPU ≈ 0%).
-- [ ] Проверяет пользователь: при N=60 CPU в простое на статичном окне записать в отчёт (значение: ____ %).
+## Load
+- [ ] Verified by the user: with N=0, Task Manager shows no idle load (CPU about 0%).
+- [ ] Verified by the user: with N=60, note the idle CPU on a static window in the report (value: ____ %).
 
-## Индикация записи
-- [x] Плашка исключена из захвата (`WDA_EXCLUDEFROMCAPTURE`, affinity 0x11): в ролике монитора её нет (проверено Claude по кадрам ролика, задача 3).
-- [ ] Проверяет пользователь: плашка в каждом из четырёх углов (Настройки → Индикация → Угол) появляется в выбранном углу монитора, который записывается, с отступом от края и не перекрывает панель задач.
-- [ ] Проверяет пользователь: с несколькими мониторами плашка появляется на мониторе записываемого окна / монитора / области, а не на основном.
-- [ ] Проверяет пользователь: плашки нет в роликах пресетов «Область» и «Монитор», даже если она стоит прямо в записываемой области.
-- [ ] Проверяет пользователь: вид плашки — «REC мм:сс» (красная), после стопа «Дописываю… м:сс» (жёлтая, обратный отсчёт), затем «Сохранено» (зелёная) на 2 с; плашка не забирает фокус и не мешает кликам.
-- [ ] Проверяет пользователь: переключатель «Плашка» выключен — плашка не появляется; выключение во время записи сразу убирает её.
-- [ ] Проверяет пользователь: переключатели тостов «Запись началась», «Запись останавливается», «Ролик сохранён» — каждый отключает только своё уведомление; уведомления об ошибках приходят всегда.
-- [ ] Проверяет пользователь: «Звуковой сигнал» включён — короткий звук при старте и при стопе; выключен — тишина.
-- [ ] Проверяет пользователь: иконка в трее — обычная, красная во время записи, жёлтая (с заголовком «Дописываю…») во время дописывания хвоста.
-- [ ] Проверяет пользователь: плашки нет в Alt+Tab (и на панели задач) ни во время записи, ни во время дописывания, ни при «Сохранено».
-- [ ] Проверяет пользователь: уведомления не попадают в ролик монитора/области — при включённой плашке тосты «Запись началась» и «Дописываю…» для пресетов «Монитор» и «Область» не показываются (для «Окна» показываются); при выключенной плашке они показываются; тост «Сохранено» приходит всегда, когда включён.
-- [ ] Проверяет пользователь: предпросмотр угла плашки — вне записи смена угла или включение «Плашки» на ~2 с показывает «Здесь будет плашка» в выбранном углу монитора активного пресета; во время записи плашка сразу переезжает в новый угол (или появляется при включении), а счётчик «REC» / «Дописываю…» продолжает идти, не начинаясь заново.
+## Recording indication
+- [x] The pill is excluded from capture (`WDA_EXCLUDEFROMCAPTURE`, affinity 0x11): it is not in the monitor clip (checked by Claude on the clip frames, task 3).
+- [ ] Verified by the user: the pill in each of the four corners (Settings → Indication → Corner) appears in the chosen corner of the monitor being recorded, inset from the edge, and does not cover the taskbar.
+- [ ] Verified by the user: with several monitors the pill appears on the monitor of the recorded window / monitor / region, not on the primary one.
+- [ ] Verified by the user: the pill is absent from the clips of the "Region" and "Monitor" presets, even when it sits right inside the recorded area.
+- [ ] Verified by the user: the pill looks like "REC mm:ss" (red), after stop "Finishing… m:ss" (yellow, counting down), then "Saved" (green) for 2 s; the pill does not take focus and does not block clicks.
+- [ ] Verified by the user: with the "Pill" switch off the pill does not appear; switching it off during a recording removes it at once.
+- [ ] Verified by the user: the toast switches "Recording started", "Recording is stopping", "Clip saved" each turn off only their own notification; error notifications always arrive.
+- [ ] Verified by the user: with "Beep" on there is a short sound at start and at stop; with it off, silence.
+- [ ] Verified by the user: the tray icon is normal, red during recording, and yellow (with the title "Finishing…") while the tail is being recorded.
+- [ ] Verified by the user: the pill is not in Alt+Tab (or on the taskbar) during recording, during the tail, or while "Saved" is shown.
+- [ ] Verified by the user: notifications do not end up in the monitor/region clip: with the pill on, the "Recording started" and "Finishing…" toasts are not shown for the "Monitor" and "Region" presets (they are shown for "Window"); with the pill off they are shown; the "Saved" toast always arrives when it is enabled.
+- [ ] Verified by the user: the pill corner preview: outside a recording, changing the corner or switching "Pill" on shows "The pill will appear here" for about 2 s in the chosen corner of the active preset's monitor; during a recording the pill moves to the new corner at once (or appears when switched on) and the "REC" / "Finishing…" counter keeps running without restarting.
 
-## Окно настроек
-- [x] Разделы Пресеты / Запись / Индикация / Хоткеи / Общие в светлой и тёмной теме, минимальный размер окна 760×520 без наложений (проверено Claude по скриншотам изолированного экземпляра).
-- [x] Автосохранение: правка поля записывается в `settings.json` примерно через 0,4 с, статус «Сохраняю…» → «Сохранено»; неверный «Кадров/с» (0) подсвечен, статус «Есть ошибки», значение в файл не попадает, остальные поля сохраняются (проверено Claude по файлу настроек).
-- [x] Во время записи: баннер «Идёт запись — изменения недоступны до её окончания», поля записи заблокированы с подсказкой; «Индикация» и «Тема» меняются и сохраняются (проверено Claude).
-- [ ] Проверяет пользователь: «Тема» — «Светлая» и «Тёмная» сразу перекрашивают окно (и заголовок окна), «Системная» следует теме Windows и переключается на лету при смене темы в Параметрах Windows.
-- [ ] Проверяет пользователь: оверлей выбора области читается в обеих темах (подсказка, рамка, размер).
-- [ ] Проверяет пользователь: «Добавить» → Окно / Область / Монитор, «Изменить», «Удалить» (с подтверждением) и «Сделать активным» сохраняются сразу, без кнопки «Сохранить»; после закрытия и повторного открытия окна всё на месте.
-- [ ] Проверяет пользователь: «Журнал» → «Открыть папку» открывает Проводник с выделенным `screen-record.log`.
-- [ ] Проверяет пользователь: управление с клавиатуры — Tab виден фокус, стрелки переключают разделы и угол/тему, пробел переключает тумблеры.
+## Settings window
+- [x] The Presets / Recording / Indication / Hotkeys / General sections in the light and dark theme, minimum window size 760×520 with no overlap (checked by Claude on screenshots of an isolated instance).
+- [x] Autosave: editing a field is written to `settings.json` after about 0.4 s, the status goes "Saving…" → "Saved"; an invalid "Frames/s" (0) is highlighted, the status shows "There are errors", the value does not reach the file, and the other fields are saved (checked by Claude on the settings file).
+- [x] During a recording: the banner "Recording in progress — changes are unavailable until it ends", the recording fields are locked with a hint; "Indication" and "Theme" can be changed and are saved (checked by Claude).
+- [ ] Verified by the user: "Theme": "Light" and "Dark" recolor the window (and its title bar) at once, "System" follows the Windows theme and switches live when the theme is changed in Windows Settings.
+- [ ] Verified by the user: the region selection overlay is readable in both themes (hint, frame, size).
+- [ ] Verified by the user: "Add" → Window / Region / Monitor, "Edit", "Delete" (with confirmation) and "Make active" are saved at once, with no "Save" button; after closing and reopening the window everything is still there.
+- [ ] Verified by the user: "Log" → "Open folder" opens File Explorer with `screen-record.log` selected.
+- [ ] Verified by the user: keyboard control: Tab shows the focus, arrows switch sections and the corner/theme, space toggles the switches.
