@@ -207,13 +207,13 @@ fn select_preset(app: &AppHandle, st: &AppState, id: PresetId) {
     refresh(app);
 }
 
-/// Opens the output folder in Explorer or Finder, creating it first if missing.
+/// Opens the output folder in Explorer (Finder), creating it first if missing.
 fn open_output_dir(dir: &std::path::Path) {
     if let Err(e) = std::fs::create_dir_all(dir) {
         log::warn!("create {}: {e}", dir.display());
     }
     if let Err(e) = crate::platform::open_folder(dir) {
-        log::warn!("cannot open the folder: {e}");
+        log::warn!("cannot start explorer: {e}");
     }
 }
 

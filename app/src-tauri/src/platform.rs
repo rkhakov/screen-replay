@@ -8,7 +8,7 @@ mod imp {
     use sr_core::{CaptureSource, MonitorInfo};
     use std::ffi::c_void;
     use std::io;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use tauri::WebviewWindow;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -18,7 +18,7 @@ mod imp {
 
     pub use sr_win::{
         create_encoder, device_of_window, play, primary_work_area, scale_of_device,
-        window_thumbnail, work_area_of_device, Sound, WatchHandle, WindowThumbnail,
+        window_thumbnail, work_area_of_device, Sound, WatchHandle,
     };
 
     pub type WindowSystemImpl = sr_win::WinWindowSystem;
@@ -49,14 +49,18 @@ mod imp {
         sr_win::reveal_in_explorer(p)
     }
 
-    /// Opens the folder `p` in Explorer.
+    /// Opens the folder `p` in Explorer; the path is passed as it is.
     pub fn open_folder(p: &Path) -> io::Result<()> {
-        // Explorer understands only backslashes.
-        let dir = p.display().to_string().replace('/', "\\");
         std::process::Command::new("explorer.exe")
-            .arg(dir)
+            .arg(p)
             .spawn()
             .map(|_| ())
+    }
+
+    /// `p` with the separators Explorer needs: it understands only
+    /// backslashes.
+    pub fn explorer_path(p: &Path) -> PathBuf {
+        PathBuf::from(p.display().to_string().replace('/', "\\"))
     }
 
     /// The GDI device name without its `\\.\` prefix, e.g. `DISPLAY1`.
@@ -129,10 +133,12 @@ mod imp {
     use objc2_app_kit::{
         NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior, NSWindowSharingType,
     };
+    use sr_core::i18n::tr;
     use sr_core::{
         CaptureEvent, CaptureSource, CaptureTarget, EncoderParams, MonitorInfo, Notice, Notifier,
         VideoEncoder, WindowId,
     };
+    use std::path::{Path, PathBuf};
     use tauri::WebviewWindow;
 
     pub use sr_mac::{
@@ -197,6 +203,11 @@ mod imp {
         LogNotifier
     }
 
+    /// Paths need no conversion for Finder.
+    pub fn explorer_path(p: &Path) -> PathBuf {
+        p.to_path_buf()
+    }
+
     /// Same shape as `sr_win::WindowThumbnail`; no snapshots on macOS yet.
     #[allow(dead_code)] // built once window thumbnails land
     pub struct WindowThumbnail {
@@ -211,7 +222,7 @@ mod imp {
 
     /// The display's name, e.g. "Built-in Retina Display".
     pub fn monitor_label(m: &MonitorInfo) -> String {
-        sr_mac::monitor_label(&m.device_name).unwrap_or_else(|| "Display".to_string())
+        sr_mac::monitor_label(&m.device_name).unwrap_or_else(|| tr("ui.monitor_display"))
     }
 
     /// Whether the user's preferred language is Russian.

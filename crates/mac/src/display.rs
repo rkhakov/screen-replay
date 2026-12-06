@@ -61,13 +61,13 @@ pub fn device_of_window(id: WindowId) -> Option<String> {
 }
 
 /// The work area (the display minus the menu bar and the Dock) of display
-/// `uuid`, in pixels.
+/// `uuid`, in pixels. `None` off the main thread.
 pub fn work_area_of_device(uuid: &str) -> Option<Rect> {
     work_area(display_of(uuid)?)
 }
 
 /// The work area of the main display. Falls back to the main display's
-/// bounds if it cannot be queried.
+/// bounds if it cannot be queried (or off the main thread).
 pub fn primary_work_area() -> Rect {
     let d = CGMainDisplayID();
     work_area(d).unwrap_or_else(|| {
@@ -88,10 +88,10 @@ pub fn scale_of_device(uuid: &str) -> f64 {
 }
 
 /// The display's name as System Settings shows it, e.g. "Built-in Retina
-/// Display".
+/// Display". `None` off the main thread.
 pub fn monitor_label(uuid: &str) -> Option<String> {
     let d = display_of(uuid)?;
-    let screens = screens();
+    let screens = screens()?;
     let screen = screens.iter().find(|s| screen_number(s) == Some(d))?;
     let name = screen.localizedName().to_string();
     (!name.is_empty()).then_some(name)
@@ -149,7 +149,7 @@ fn scale_of(d: CGDirectDisplayID) -> f64 {
 }
 
 fn work_area(d: CGDirectDisplayID) -> Option<Rect> {
-    let screens = screens();
+    let screens = screens()?;
     // The first screen is the primary one (with the menu bar); AppKit's
     // y axis starts at its bottom edge.
     let primary_height = screens.firstObject()?.frame().size.height;
@@ -173,13 +173,7 @@ fn screen_number(s: &NSScreen) -> Option<CGDirectDisplayID> {
     Some(n.downcast::<NSNumber>().ok()?.unsignedIntValue())
 }
 
-/// `NSScreen.screens`. AppKit marks `NSScreen` main-thread-only; off the
-/// main thread (the engine, tests) only read-only geometry and names are
-/// queried, which AppKit serves from any thread.
-fn screens() -> Retained<NSArray<NSScreen>> {
-    // SAFETY: see above; nothing is mutated and no screen is retained
-    // beyond the caller.
-    let mtm =
-        MainThreadMarker::new().unwrap_or_else(|| unsafe { MainThreadMarker::new_unchecked() });
-    NSScreen::screens(mtm)
+/// `NSScreen.screens`; `None` off the main thread (AppKit requires it).
+fn screens() -> Option<Retained<NSArray<NSScreen>>> {
+    MainThreadMarker::new().map(NSScreen::screens)
 }

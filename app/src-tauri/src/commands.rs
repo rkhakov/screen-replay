@@ -436,7 +436,7 @@ pub fn open_log_folder(state: State<'_, AppState>) -> Result<(), String> {
     } else {
         std::fs::create_dir_all(&dir)
             .map_err(|e| tr_args("error.open_folder", &[("error", &e.to_string())]))?;
-        platform::open_folder(&dir)
+        platform::open_folder(&platform::explorer_path(&dir))
     };
     opened.map_err(|e| tr_args("error.open_explorer", &[("error", &e.to_string())]))
 }

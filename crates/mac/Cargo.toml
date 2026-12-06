@@ -14,3 +14,7 @@ sr-core = { path = "../core" }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 uuid = "1"
+
+[[test]]
+name = "display_main_thread"
+harness = false

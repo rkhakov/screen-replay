@@ -135,6 +135,7 @@
   "ui.memory.estimate": "The pre-roll is kept in RAM: about {mb} MB",
   "ui.memory.invalid": "The memory estimate appears once the numbers are valid",
   "ui.memory.off": "Pre-roll is off — the buffer takes no memory",
+  "ui.monitor_display": "Display",
   "ui.monitor_n": "Monitor {n}",
   "ui.nav.label": "Settings sections",
   "ui.pill.finishing": "Finishing… {time}",
