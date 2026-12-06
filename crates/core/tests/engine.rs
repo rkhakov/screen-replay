@@ -58,7 +58,7 @@ struct H {
     now: Duration,
     /// Size of the frame sent before every tick; `None` sends nothing.
     frame: Option<(u32, u32)>,
-    _rx: Receiver<Command>,
+    rx: Receiver<Command>,
 }
 
 impl H {
@@ -119,7 +119,7 @@ impl H {
             saved,
             now: Duration::ZERO,
             frame: Some((320, 240)),
-            _rx: rx,
+            rx,
         }
     }
 
@@ -127,13 +127,23 @@ impl H {
         self.eng.handle(c, self.now);
     }
 
-    fn send_frame(&mut self, (w, h): (u32, u32)) {
-        let f = BgraFrame {
-            width: w,
-            height: h,
-            data: vec![90; (w * h * 4) as usize],
-        };
-        self.cmd(Command::Capture(CaptureEvent::Frame(f)));
+    /// Emits `ev` through the running capture's sink and returns the command it produced.
+    fn capture_cmd(&mut self, ev: CaptureEvent) -> Command {
+        let mut st = self.cap.lock().unwrap();
+        let sink = st.sink.as_mut().expect("capture running");
+        sink(ev);
+        drop(st);
+        self.rx.try_recv().expect("sink sends a command")
+    }
+
+    /// Emits `ev` through the capture sink and lets the engine handle it.
+    fn capture(&mut self, ev: CaptureEvent) {
+        let c = self.capture_cmd(ev);
+        self.cmd(c);
+    }
+
+    fn send_frame(&mut self, sz: (u32, u32)) {
+        self.capture(CaptureEvent::Frame(frame(sz)));
     }
 
     /// Advances time in 100 ms steps, sending a frame (if set) before every tick.
@@ -172,6 +182,14 @@ impl H {
             .iter()
             .filter(|n| matches!(n, Notice::Saved(_)))
             .count()
+    }
+}
+
+fn frame((w, h): (u32, u32)) -> BgraFrame {
+    BgraFrame {
+        width: w,
+        height: h,
+        data: vec![90; (w * h * 4) as usize],
     }
 }
 
@@ -361,7 +379,7 @@ fn window_closed_during_recording_saves() {
     h.run(2.0);
     h.cmd(Command::Start);
     h.run(1.0);
-    h.cmd(Command::Capture(CaptureEvent::Closed));
+    h.capture(CaptureEvent::Closed);
     let notes = h.notes.take();
     let path = h.files.paths()[0].clone();
     assert!(notes.contains(&Notice::Saved(path)), "{notes:?}");
@@ -625,4 +643,116 @@ fn settings_changed_rebuilds_pipeline() {
     assert_eq!(h.state(), RecState::Ready);
     assert!(!h.capturing(), "N=0 now: no capture until Start");
     assert_eq!(h.notes.take(), vec![Notice::PresetFound("Новая".into())]);
+}
+
+#[test]
+fn stale_frame_after_restart_dropped() {
+    let mut h = H::new(
+        settings(5, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.run(1.0);
+    // An old-size frame emitted by the first capture but handled only after the restart.
+    let stale = h.capture_cmd(CaptureEvent::Frame(frame((320, 240))));
+    h.frame = Some((400, 300));
+    let mut steps = 0;
+    while !h.notes.all().contains(&Notice::ResizeRestart) {
+        h.run(0.1);
+        steps += 1;
+        assert!(steps < 50, "resize never settled");
+    }
+    assert_eq!(h.cap.lock().unwrap().starts, 2, "capture restarted");
+    h.notes.take();
+    h.cmd(stale);
+    h.run(3.0);
+    assert!(h.notes.take().is_empty(), "no second ResizeRestart");
+    h.cmd(Command::Start);
+    h.cmd(Command::Stop);
+    h.run(1.5);
+    let s = &h.summaries()[0];
+    assert_eq!((s.width, s.height), (400, 300));
+    let log = h.enc.lock().unwrap();
+    assert_eq!(log.params.len(), 2);
+    assert_eq!((log.params[1].width, log.params[1].height), (400, 300));
+}
+
+#[test]
+fn stop_without_any_frames_ends_tail() {
+    let mut h = H::new(
+        settings(5, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.frame = None;
+    h.notes.take();
+    h.cmd(Command::Start);
+    h.run(1.0);
+    h.cmd(Command::Stop);
+    h.run(2.5);
+    assert!(
+        matches!(h.state(), RecState::Tail { .. }),
+        "deadline is M + 2 s"
+    );
+    h.run(1.0);
+    assert_eq!(h.state(), RecState::Ready);
+    assert_eq!(
+        h.notes.take(),
+        vec![Notice::SaveFailed("нет кадров для записи".into())]
+    );
+    assert!(h.files.paths().is_empty());
+}
+
+#[test]
+fn stop_without_any_frames_zero_post_roll() {
+    let mut h = H::new(
+        settings(5, 0, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.frame = None;
+    h.notes.take();
+    h.cmd(Command::Start);
+    h.run(1.0);
+    h.cmd(Command::Stop);
+    assert_eq!(h.state(), RecState::Ready);
+    assert_eq!(
+        h.notes.take(),
+        vec![Notice::SaveFailed("нет кадров для записи".into())]
+    );
+}
+
+#[test]
+fn tail_ends_by_deadline_when_samples_stop() {
+    let mut h = H::new(
+        settings(5, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.run(2.0);
+    h.cmd(Command::Start);
+    h.run(1.0);
+    h.cmd(Command::Stop);
+    h.enc.lock().unwrap().stalled = true;
+    h.run(2.5);
+    assert!(matches!(h.state(), RecState::Tail { .. }));
+    assert_eq!(h.saved_count(), 0);
+    h.run(1.0);
+    assert_eq!(h.state(), RecState::Ready);
+    assert_eq!(h.saved_count(), 1);
+    assert!(h.summaries()[0].sample_count > 0);
+}
+
+#[test]
+fn unchanged_settings_do_not_renotify() {
+    let s = settings(5, 1, vec![window_preset("Игра")]);
+    let mut h = H::new(s.clone(), vec![game_window()]);
+    h.notes.take();
+    h.run(1.0);
+    h.cmd(Command::SettingsChanged(s.clone()));
+    assert!(h.notes.take().is_empty());
+    assert_eq!(h.state(), RecState::Ready);
+    assert!(h.capturing());
+    // A different window for the same preset is announced.
+    h.win.set_windows(vec![win(5, "game.exe", "Game 2")]);
+    h.cmd(Command::SettingsChanged(s));
+    assert_eq!(h.notes.take(), vec![Notice::PresetFound("Игра".into())]);
 }

@@ -23,6 +23,8 @@ struct Stream {
 
 /// Running capture with everything downstream of it up to the ring buffer.
 pub(super) struct Pipeline {
+    /// Tag of this capture's events; events with another tag are stale.
+    pub(super) generation: u64,
     capture: Box<dyn CaptureSource>,
     region: Option<Rect>,
     fps: u32,
@@ -39,6 +41,7 @@ impl Pipeline {
         target: &CaptureTarget,
         settings: &Settings,
         tx: &Sender<Command>,
+        generation: u64,
     ) -> anyhow::Result<Pipeline> {
         let mut capture = factory();
         let tx = tx.clone();
@@ -46,10 +49,14 @@ impl Pipeline {
             target,
             settings.capture_cursor,
             Box::new(move |ev| {
-                let _ = tx.send(Command::Capture(ev));
+                let _ = tx.send(Command::Capture {
+                    generation,
+                    event: ev,
+                });
             }),
         )?;
         Ok(Pipeline {
+            generation,
             capture,
             region: match target {
                 CaptureTarget::Region { rect, .. } => Some(*rect),

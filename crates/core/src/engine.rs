@@ -9,7 +9,7 @@ use crate::platform::{
     WindowSystem,
 };
 use crate::recorder::{Input, NoticeKind, Output, RecState, Recorder};
-use crate::settings::{PresetTarget, Settings};
+use crate::settings::{PresetId, PresetTarget, Settings};
 use std::collections::VecDeque;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -22,6 +22,9 @@ mod pipeline;
 use file::FileSlot;
 use pipeline::Pipeline;
 
+/// Extra engine time after `Stop + M` before a tail that gets no samples is ended anyway.
+const TAIL_GRACE: Duration = Duration::from_secs(2);
+const NO_FRAMES: &str = "нет кадров для записи";
 /// Cadence of the window liveness / minimized checks.
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -32,7 +35,11 @@ pub enum Command {
     NextPreset,
     SettingsChanged(Settings),
     WindowsChanged,
-    Capture(CaptureEvent),
+    /// Sent by the capture sink; `generation` identifies the capture that produced it.
+    Capture {
+        generation: u64,
+        event: CaptureEvent,
+    },
     Shutdown,
 }
 
@@ -72,6 +79,12 @@ pub struct Engine {
     reported_state: RecState,
     queue: VecDeque<Input>,
     feeding: bool,
+    /// Generation of the most recently started capture.
+    generation: u64,
+    /// Engine time after which a tail without samples is ended anyway.
+    tail_deadline: Option<Duration>,
+    /// Suppresses the PresetFound notice of a rebind to the same target.
+    quiet_found: bool,
 }
 
 fn secs(s: u32) -> Duration {
@@ -102,6 +115,9 @@ impl Engine {
             reported_state: state,
             queue: VecDeque::new(),
             feeding: false,
+            generation: 0,
+            tail_deadline: None,
+            quiet_found: false,
         };
         e.activate();
         e
@@ -123,9 +139,15 @@ impl Engine {
                     });
                 }
             }
-            Command::Stop => self.feed(Input::StopPressed {
-                now: self.pts_now(),
-            }),
+            Command::Stop => {
+                self.feed(Input::StopPressed {
+                    now: self.pts_now(),
+                });
+                if matches!(self.state(), RecState::Tail { .. }) {
+                    let m = secs(self.settings.post_roll_secs);
+                    self.tail_deadline = Some(now + m + TAIL_GRACE);
+                }
+            }
             Command::NextPreset => {
                 if self.settings.presets.is_empty() {
                     self.notify(Notice::NoPresets);
@@ -135,10 +157,13 @@ impl Engine {
             }
             Command::SettingsChanged(s) => self.apply_settings(s),
             Command::WindowsChanged => self.windows_changed(),
-            Command::Capture(CaptureEvent::Frame(f)) => self.on_frame(f),
-            Command::Capture(CaptureEvent::Closed) => {
-                if self.pipeline.is_some() {
-                    self.lose_target();
+            Command::Capture { generation, event } => {
+                if self.pipeline.as_ref().map(|p| p.generation) != Some(generation) {
+                    return; // from a stopped or restarted capture
+                }
+                match event {
+                    CaptureEvent::Frame(f) => self.on_frame(f),
+                    CaptureEvent::Closed => self.lose_target(),
                 }
             }
             Command::Shutdown => self.shutdown(),
@@ -148,6 +173,7 @@ impl Engine {
     pub fn tick(&mut self, now: Duration) {
         self.now = now;
         self.poll_window();
+        self.check_tail_deadline();
         let Some(p) = self.pipeline.as_mut() else {
             return;
         };
@@ -221,15 +247,20 @@ impl Engine {
                     p.request_keyframe();
                 }
             }
-            Output::EndFile => match self.file.end() {
-                Some(Ok(path)) => self.notify(Notice::Saved(path)),
-                Some(Err(e)) => self.notify(Notice::SaveFailed(e.to_string())),
-                None => {}
-            },
+            Output::EndFile => {
+                let nothing_written = self.file.is_active() && !self.file.is_open();
+                match self.file.end() {
+                    Some(Ok(path)) => self.notify(Notice::Saved(path)),
+                    Some(Err(e)) => self.notify(Notice::SaveFailed(e.to_string())),
+                    None if nothing_written => self.notify(Notice::SaveFailed(NO_FRAMES.into())),
+                    None => {}
+                }
+            }
             Output::RetrySearch => self.retry_search(),
             Output::SwitchToNextPreset => self.switch_preset(),
             Output::Notify(k) => {
                 let n = match k {
+                    NoticeKind::PresetFound if self.quiet_found => return,
                     NoticeKind::PresetFound => Notice::PresetFound(self.preset_name()),
                     NoticeKind::SwitchBlocked => Notice::SwitchBlocked,
                     NoticeKind::Minimized => Notice::Minimized,
@@ -248,7 +279,15 @@ impl Engine {
         let Some(target) = self.target.as_ref() else {
             return;
         };
-        match Pipeline::start(&self.deps.capture, target, &self.settings, &self.tx) {
+        self.generation += 1;
+        let started = Pipeline::start(
+            &self.deps.capture,
+            target,
+            &self.settings,
+            &self.tx,
+            self.generation,
+        );
+        match started {
             Ok(p) => self.pipeline = Some(p),
             Err(e) => {
                 eprintln!("sr-core: capture start failed: {e:#}");
@@ -323,9 +362,19 @@ impl Engine {
 
     /// Binds the active preset. A missing preset is silent here (reported on Start).
     fn activate(&mut self) {
+        self.rebind(None);
+    }
+
+    /// Like [`activate`](Self::activate), but binding the same preset to the
+    /// same target as `before` (preset id, target) does not notify PresetFound.
+    fn rebind(&mut self, before: Option<(Option<PresetId>, Option<CaptureTarget>)>) {
         self.target = None;
         match self.search() {
-            Ok(t) => self.bind(t),
+            Ok(t) => {
+                self.quiet_found = before == Some((self.settings.active_preset, Some(t.clone())));
+                self.bind(t);
+                self.quiet_found = false;
+            }
             Err(Notice::NoPresets) => {}
             Err(n) => self.notify(n),
         }
@@ -376,12 +425,32 @@ impl Engine {
             eprintln!("sr-core: settings change during recording ignored");
             return;
         }
+        let before = (self.state() != RecState::NoTarget)
+            .then(|| (self.settings.active_preset, self.target.clone()));
         self.stop_pipeline();
         self.file = FileSlot::Idle;
         self.recorder = recorder_for(&s);
         self.settings = s;
         self.report_state();
-        self.activate();
+        self.rebind(before);
+    }
+
+    /// Ends a tail that receives no samples (encoder stalled, no frames ever)
+    /// once engine time passes `Stop + M + TAIL_GRACE`.
+    fn check_tail_deadline(&mut self) {
+        let RecState::Tail { until } = self.state() else {
+            self.tail_deadline = None;
+            return;
+        };
+        if self.tail_deadline.is_none_or(|d| self.now < d) {
+            return;
+        }
+        self.tail_deadline = None;
+        if self.file.is_open() {
+            self.feed(Input::SampleWritten { pts: until });
+        } else {
+            self.file_failed(NO_FRAMES.into());
+        }
     }
 
     fn on_frame(&mut self, f: BgraFrame) {

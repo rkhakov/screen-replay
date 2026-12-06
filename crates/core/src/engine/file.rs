@@ -30,6 +30,11 @@ impl FileSlot {
         !matches!(self, FileSlot::Idle)
     }
 
+    /// A writer exists (at least the init segment was written).
+    pub(super) fn is_open(&self) -> bool {
+        matches!(self, FileSlot::Open { .. })
+    }
+
     /// Writes one live sample, opening the file first (with the ring buffer
     /// `snapshot`) when it is wanted and the config is available. On error the
     /// slot is reset to `Idle` (the writer is never reused).
