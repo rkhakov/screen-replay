@@ -172,6 +172,7 @@ fn watch_fires_on_new_window() {
                 seen.store(true, Ordering::SeqCst);
             }
         })
+        .expect("watch_windows")
     };
     let helper_exe = helper_exe(); // build (if needed) before timing
     let _helper = Helper(Command::new(helper_exe).arg(&title).spawn().unwrap());
