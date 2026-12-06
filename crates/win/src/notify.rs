@@ -5,7 +5,7 @@
 //! (the tray app does).
 use sr_core::notices::Notice;
 use sr_core::platform::Notifier;
-use std::ffi::OsString;
+use std::os::windows::process::CommandExt;
 use std::path::Path;
 use tauri_winrt_notification::Toast;
 
@@ -33,10 +33,10 @@ impl Notifier for ToastNotifier {
     fn notify(&self, n: &Notice) {
         let mut toast = Toast::new(&self.app_id).title(TITLE).text1(&n.text());
         if let Some(path) = n.opens_file() {
-            let args = explorer_select_args(path);
+            let arg = explorer_select_arg(path);
             toast = toast.on_activated(move |_| {
                 if let Err(e) = std::process::Command::new("explorer.exe")
-                    .args(&args)
+                    .raw_arg(&arg)
                     .spawn()
                 {
                     eprintln!("sr-win: cannot start explorer: {e}");
@@ -50,11 +50,13 @@ impl Notifier for ToastNotifier {
     }
 }
 
-/// Arguments for `explorer.exe` that open the folder of `path` with the file
-/// selected: `/select,` and the path (with backslashes, which Explorer needs).
-fn explorer_select_args(path: &Path) -> [OsString; 2] {
+/// Raw `explorer.exe` argument that opens the folder of `path` with the file
+/// selected: `/select,"<path>"`, always quoted (Explorer splits switches on
+/// commas) and with backslashes, which Explorer needs. `"` cannot occur in a
+/// Windows path, so no escaping is needed.
+fn explorer_select_arg(path: &Path) -> String {
     let p = path.to_string_lossy().replace('/', "\\");
-    ["/select,".into(), p.into()]
+    format!("/select,\"{p}\"")
 }
 
 #[cfg(test)]
@@ -62,10 +64,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn explorer_args_select_file_with_backslashes() {
-        let args = explorer_select_args(Path::new("C:/Videos/Screen Record/a b.mp4"));
-        assert_eq!(args[0], "/select,");
-        assert_eq!(args[1], "C:\\Videos\\Screen Record\\a b.mp4");
+    fn explorer_arg_quotes_path_with_spaces_and_backslashes() {
+        assert_eq!(
+            explorer_select_arg(Path::new("C:/Videos/Screen Record/a b.mp4")),
+            "/select,\"C:\\Videos\\Screen Record\\a b.mp4\""
+        );
+    }
+
+    #[test]
+    fn explorer_arg_quotes_path_with_comma_and_no_spaces() {
+        // Explorer splits switches on commas; an unquoted comma breaks /select.
+        assert_eq!(
+            explorer_select_arg(Path::new("C:\\dir\\a,b.mp4")),
+            "/select,\"C:\\dir\\a,b.mp4\""
+        );
     }
 
     /// Shows a real toast; run by hand (`cargo test -p sr-win -- --ignored toast`).
