@@ -1,13 +1,15 @@
 // Recording indicator pill. Rust emits `indicator://show` with
-// {kind: "recording" | "finishing" | "saved" | "hidden", secs?} and shows
-// or hides the window; this page only draws it. After 2 s of «Сохранено» it
-// asks Rust to hide. "hidden" stops the clock and clears the pill.
+// {kind: "recording" | "finishing" | "saved" | "preview" | "hidden", ms?}
+// and shows or hides the window; this page only draws it. `ms` is the time
+// recorded so far ("recording") or left ("finishing"); the clock goes on
+// from it. After 2 s of «Сохранено» or the preview it asks Rust to hide.
+// "hidden" stops the clock and clears the pill.
 'use strict';
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
-const SAVED_MS = 2000;
+const TRANSIENT_MS = 2000; // «Сохранено» and the preview
 const TICK_MS = 250;
 
 const pill = document.getElementById('pill');
@@ -25,15 +27,15 @@ function stopTimers() {
   hideTimer = null;
 }
 
-// Redraws every TICK_MS with whole seconds elapsed since the event.
+// Redraws every TICK_MS with the milliseconds elapsed since the event.
 function run(draw) {
   const t0 = performance.now();
-  const frame = () => draw(Math.floor((performance.now() - t0) / 1000));
+  const frame = () => draw(performance.now() - t0);
   frame();
   tick = setInterval(frame, TICK_MS);
 }
 
-function show({ kind, secs }) {
+function show({ kind, ms }) {
   stopTimers();
   if (kind === 'hidden') {
     text.textContent = '';
@@ -42,21 +44,23 @@ function show({ kind, secs }) {
   }
   pill.hidden = false;
   pill.dataset.kind = kind;
+  const base = ms || 0;
   if (kind === 'recording') {
-    run((s) => {
+    run((dt) => {
+      const s = Math.floor((base + dt) / 1000);
       text.textContent = `REC ${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
     });
   } else if (kind === 'finishing') {
-    run((s) => {
-      const left = Math.max(0, (secs || 0) - s);
+    run((dt) => {
+      const left = Math.max(0, Math.ceil((base - dt) / 1000));
       text.textContent = `Дописываю… ${Math.floor(left / 60)}:${pad(left % 60)}`;
     });
   } else {
-    text.textContent = 'Сохранено';
+    text.textContent = kind === 'preview' ? 'Здесь будет плашка' : 'Сохранено';
     hideTimer = setTimeout(() => {
       hideTimer = null;
       invoke('indicator_hide').catch(() => {});
-    }, SAVED_MS);
+    }, TRANSIENT_MS);
   }
 }
 

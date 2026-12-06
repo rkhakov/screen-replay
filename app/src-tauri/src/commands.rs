@@ -279,6 +279,7 @@ pub fn save_settings(
         });
     }
     fix_active_preset(&mut s);
+    let prev_indication = lock(&state.settings).indication;
     s.save(&state.settings_path)
         .map_err(|e| SaveError::message(format!("Не удалось сохранить настройки: {e}")))?;
     *lock(&state.settings) = s.clone();
@@ -286,7 +287,7 @@ pub fn save_settings(
     let status = hotkeys::apply(&app, &s.hotkeys);
     *lock(&state.hotkey_status) = status.clone();
     crate::apply_autostart(&app, s.autostart);
-    crate::indicator::settings_changed(&app);
+    crate::indicator::settings_changed(&app, &prev_indication);
     crate::tray::refresh(&app);
     Ok(status)
 }
@@ -300,9 +301,10 @@ pub fn save_ui_settings(
     indication: Indication,
     theme: Theme,
 ) -> Result<(), String> {
+    let prev_indication = lock(&state.settings).indication;
     store_ui_settings(&state, indication, theme)?;
     apply_theme(&app, theme);
-    crate::indicator::settings_changed(&app);
+    crate::indicator::settings_changed(&app, &prev_indication);
     Ok(())
 }
 

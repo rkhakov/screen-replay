@@ -1,7 +1,7 @@
 //! What the app does to show recording progress (pill, toasts, sounds),
 //! independent of Tauri and Windows: a pure function of the state change or
 //! the notice and the user's indication toggles.
-use sr_core::{Corner, Indication, Notice, RecState, Rect};
+use sr_core::{Corner, Indication, Notice, PresetTarget, RecState, Rect};
 
 /// A cue for `sr_win::play`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,17 +21,23 @@ pub enum Action {
     },
     /// Green pill «Сохранено»; it hides itself after 2 s.
     ShowSaved,
+    /// Sample pill «Здесь будет плашка» in the chosen corner; it hides
+    /// itself after 2 s.
+    ShowPreview,
     HidePill,
     Toast(Notice),
     Sound(SoundKind),
 }
 
 /// The actions for an engine state change from `prev` to `next`.
+/// `suppress_toasts`: the start and stop toasts are not shown (see
+/// [`suppress_toasts`]).
 pub fn on_transition(
     prev: RecState,
     next: RecState,
     ind: &Indication,
     post_roll_secs: u32,
+    suppress_toasts: bool,
 ) -> Vec<Action> {
     use RecState::*;
     let mut acts = Vec::new();
@@ -40,7 +46,7 @@ pub fn on_transition(
             push_if(&mut acts, ind.overlay, Action::ShowRecording);
             push_if(
                 &mut acts,
-                ind.notify_start,
+                ind.notify_start && !suppress_toasts,
                 Action::Toast(Notice::RecordingStarted),
             );
             push_if(&mut acts, ind.sounds, Action::Sound(SoundKind::Start));
@@ -50,7 +56,7 @@ pub fn on_transition(
             push_if(&mut acts, ind.overlay, Action::ShowFinishing { secs });
             push_if(
                 &mut acts,
-                ind.notify_stop,
+                ind.notify_stop && !suppress_toasts,
                 Action::Toast(Notice::Finishing(secs)),
             );
             push_if(&mut acts, ind.sounds, Action::Sound(SoundKind::Stop));
@@ -78,6 +84,51 @@ pub fn on_notice(n: &Notice, ind: &Indication) -> (bool, Option<Action>) {
         n if n.is_error() => (true, Some(Action::HidePill)),
         _ => (true, None),
     }
+}
+
+/// Whether the start and stop toasts must not be shown: the active preset
+/// records a monitor or a region, where a toast (an ordinary window) would
+/// end up in the video, and the pill — never captured — already says it.
+/// Without the pill the toasts stay, the user needs some signal.
+pub fn suppress_toasts(
+    target: Option<&PresetTarget>,
+    ind: &Indication,
+    pill_available: bool,
+) -> bool {
+    let screen_area = matches!(
+        target,
+        Some(PresetTarget::Monitor { .. } | PresetTarget::Region { .. })
+    );
+    screen_area && ind.overlay && pill_available
+}
+
+/// Where the recording is, for re-showing the pill after a settings change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Idle,
+    Recording,
+    /// The tail is being written, `left_secs` remain.
+    Finishing {
+        left_secs: u32,
+    },
+}
+
+/// What the pill does when the indication settings change from `prev` to
+/// `next` during `phase`. Overlay off hides it. Overlay turned on or the
+/// corner changed: during a recording the pill is shown (again) in its
+/// current kind, in the new place; otherwise a preview shows the place.
+pub fn on_indication_change(prev: &Indication, next: &Indication, phase: Phase) -> Option<Action> {
+    if !next.overlay {
+        return Some(Action::HidePill);
+    }
+    if prev.overlay && prev.overlay_corner == next.overlay_corner {
+        return None;
+    }
+    Some(match phase {
+        Phase::Idle => Action::ShowPreview,
+        Phase::Recording => Action::ShowRecording,
+        Phase::Finishing { left_secs } => Action::ShowFinishing { secs: left_secs },
+    })
 }
 
 /// Whether a pill still showing after this change must be hidden if no
@@ -145,8 +196,44 @@ mod tests {
     fn is_pill(a: &Action) -> bool {
         matches!(
             a,
-            ShowRecording | ShowFinishing { .. } | ShowSaved | HidePill
+            ShowRecording | ShowFinishing { .. } | ShowSaved | ShowPreview | HidePill
         )
+    }
+
+    fn monitor() -> PresetTarget {
+        PresetTarget::Monitor {
+            device_name: "DISPLAY1".into(),
+            width: 1920,
+            height: 1080,
+        }
+    }
+
+    fn region() -> PresetTarget {
+        PresetTarget::Region {
+            device_name: "DISPLAY1".into(),
+            monitor_width: 1920,
+            monitor_height: 1080,
+            rect: Rect {
+                x: 0,
+                y: 0,
+                w: 640,
+                h: 360,
+            },
+        }
+    }
+
+    fn window() -> PresetTarget {
+        PresetTarget::Window {
+            exe_name: "app.exe".into(),
+            title_contains: "x".into(),
+        }
+    }
+
+    fn corner(c: Corner) -> Indication {
+        Indication {
+            overlay_corner: c,
+            ..all_on()
+        }
     }
 
     fn saved() -> Notice {
@@ -166,7 +253,7 @@ mod tests {
     fn start_from_ready_or_no_target() {
         for prev in [RecState::Ready, RecState::NoTarget] {
             assert_eq!(
-                on_transition(prev, RecState::Recording, &all_on(), 30),
+                on_transition(prev, RecState::Recording, &all_on(), 30, false),
                 vec![
                     ShowRecording,
                     Toast(Notice::RecordingStarted),
@@ -179,7 +266,7 @@ mod tests {
     #[test]
     fn stop_into_tail() {
         assert_eq!(
-            on_transition(RecState::Recording, TAIL, &all_on(), 45),
+            on_transition(RecState::Recording, TAIL, &all_on(), 45, false),
             vec![
                 ShowFinishing { secs: 45 },
                 Toast(Notice::Finishing(45)),
@@ -192,7 +279,7 @@ mod tests {
     fn stop_without_tail_only_sounds() {
         for next in [RecState::Ready, RecState::NoTarget] {
             assert_eq!(
-                on_transition(RecState::Recording, next, &all_on(), 0),
+                on_transition(RecState::Recording, next, &all_on(), 0, false),
                 vec![Sound(SoundKind::Stop)]
             );
         }
@@ -201,7 +288,7 @@ mod tests {
     #[test]
     fn tail_end_does_nothing() {
         for next in [RecState::Ready, RecState::NoTarget] {
-            assert_eq!(on_transition(TAIL, next, &all_on(), 30), vec![]);
+            assert_eq!(on_transition(TAIL, next, &all_on(), 30, false), vec![]);
         }
     }
 
@@ -221,7 +308,7 @@ mod tests {
         ];
         for (prev, next) in pairs {
             assert_eq!(
-                on_transition(prev, next, &all_on(), 30),
+                on_transition(prev, next, &all_on(), 30, false),
                 vec![],
                 "{prev:?} → {next:?}"
             );
@@ -230,8 +317,9 @@ mod tests {
 
     #[test]
     fn each_toggle_suppresses_only_its_own_action() {
-        let start = |ind: &Indication| on_transition(RecState::Ready, RecState::Recording, ind, 30);
-        let stop = |ind: &Indication| on_transition(RecState::Recording, TAIL, ind, 30);
+        let start =
+            |ind: &Indication| on_transition(RecState::Ready, RecState::Recording, ind, 30, false);
+        let stop = |ind: &Indication| on_transition(RecState::Recording, TAIL, ind, 30, false);
 
         let ind = Indication {
             overlay: false,
@@ -276,7 +364,7 @@ mod tests {
             vec![ShowFinishing { secs: 30 }, Toast(Notice::Finishing(30))]
         );
         assert_eq!(
-            on_transition(RecState::Recording, RecState::Ready, &ind, 0),
+            on_transition(RecState::Recording, RecState::Ready, &ind, 0, false),
             vec![]
         );
 
@@ -297,7 +385,7 @@ mod tests {
             (TAIL, RecState::Ready),
         ];
         for (prev, next) in pairs {
-            assert_eq!(on_transition(prev, next, &all_off(), 30), vec![]);
+            assert_eq!(on_transition(prev, next, &all_off(), 30, false), vec![]);
         }
     }
 
@@ -364,13 +452,123 @@ mod tests {
         ];
         for prev in states {
             for next in states {
-                let acts = on_transition(prev, next, &ind, 30);
+                let acts = on_transition(prev, next, &ind, 30, false);
                 assert!(!acts.iter().any(is_pill), "{prev:?} → {next:?}: {acts:?}");
             }
         }
         assert_eq!(on_notice(&saved(), &ind).1, None);
         for n in errors() {
             assert_eq!(on_notice(&n, &ind).1, Some(HidePill), "{n:?}");
+        }
+    }
+
+    #[test]
+    fn suppressed_toasts_drop_only_start_and_stop_toasts() {
+        assert_eq!(
+            on_transition(RecState::Ready, RecState::Recording, &all_on(), 30, true),
+            vec![ShowRecording, Sound(SoundKind::Start)]
+        );
+        assert_eq!(
+            on_transition(RecState::Recording, TAIL, &all_on(), 30, true),
+            vec![ShowFinishing { secs: 30 }, Sound(SoundKind::Stop)]
+        );
+        // The saved toast is not a transition and stays: the file is closed.
+        assert_eq!(on_notice(&saved(), &all_on()), (true, Some(ShowSaved)));
+    }
+
+    #[test]
+    fn toasts_suppressed_for_screen_areas_while_the_pill_shows() {
+        for t in [monitor(), region()] {
+            assert!(suppress_toasts(Some(&t), &all_on(), true), "{t:?}");
+        }
+    }
+
+    #[test]
+    fn toasts_kept_for_windows_or_without_the_pill() {
+        assert!(!suppress_toasts(Some(&window()), &all_on(), true));
+        assert!(!suppress_toasts(None, &all_on(), true));
+        let no_overlay = Indication {
+            overlay: false,
+            ..all_on()
+        };
+        for t in [monitor(), region()] {
+            // Overlay off, or the pill unavailable: the toast is the only signal.
+            assert!(!suppress_toasts(Some(&t), &no_overlay, true), "{t:?}");
+            assert!(!suppress_toasts(Some(&t), &all_on(), false), "{t:?}");
+        }
+    }
+
+    #[test]
+    fn overlay_turned_off_hides_the_pill() {
+        let off = Indication {
+            overlay: false,
+            ..all_on()
+        };
+        for phase in [
+            Phase::Idle,
+            Phase::Recording,
+            Phase::Finishing { left_secs: 3 },
+        ] {
+            assert_eq!(
+                on_indication_change(&all_on(), &off, phase),
+                Some(HidePill),
+                "{phase:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn overlay_on_or_corner_changed_reshows_the_running_pill() {
+        let off = Indication {
+            overlay: false,
+            ..all_on()
+        };
+        let tl = corner(Corner::TopLeft);
+        let br = corner(Corner::BottomRight);
+        for (prev, next) in [(&off, &tl), (&tl, &br)] {
+            assert_eq!(
+                on_indication_change(prev, next, Phase::Recording),
+                Some(ShowRecording)
+            );
+            assert_eq!(
+                on_indication_change(prev, next, Phase::Finishing { left_secs: 4 }),
+                Some(ShowFinishing { secs: 4 })
+            );
+        }
+    }
+
+    #[test]
+    fn overlay_on_or_corner_changed_outside_a_recording_previews() {
+        let off = Indication {
+            overlay: false,
+            ..all_on()
+        };
+        let tl = corner(Corner::TopLeft);
+        let br = corner(Corner::BottomRight);
+        assert_eq!(
+            on_indication_change(&off, &tl, Phase::Idle),
+            Some(ShowPreview)
+        );
+        assert_eq!(
+            on_indication_change(&tl, &br, Phase::Idle),
+            Some(ShowPreview)
+        );
+    }
+
+    #[test]
+    fn other_indication_changes_leave_the_pill() {
+        let quiet = Indication {
+            notify_start: false,
+            sounds: false,
+            ..all_on()
+        };
+        for phase in [
+            Phase::Idle,
+            Phase::Recording,
+            Phase::Finishing { left_secs: 3 },
+        ] {
+            assert_eq!(on_indication_change(&all_on(), &quiet, phase), None);
+            assert_eq!(on_indication_change(&all_on(), &all_on(), phase), None);
         }
     }
 

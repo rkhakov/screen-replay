@@ -31,11 +31,13 @@ html, body {
 .pill[data-kind="recording"] { background: #d92d2d; color: #ffffff; }
 .pill[data-kind="finishing"] { background: #f5a623; color: #1c1400; }
 .pill[data-kind="saved"]     { background: #1e9e4a; color: #ffffff; }
+.pill[data-kind="preview"]   { background: #3b3b3b; color: #ffffff; }
 
 .icon { display: none; width: 16px; height: 16px; flex: none; }
 .pill[data-kind="recording"] .icon-recording,
 .pill[data-kind="finishing"] .icon-finishing,
-.pill[data-kind="saved"] .icon-saved { display: inline-flex; }
+.pill[data-kind="saved"] .icon-saved,
+.pill[data-kind="preview"] .icon-recording { display: inline-flex; }
 
 .icon-recording { align-items: center; justify-content: center; }
 .dot {
@@ -50,6 +52,8 @@ html, body {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
+
+.pill[data-kind="preview"] .dot { background: #d92d2d; animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .dot { animation: none; }
