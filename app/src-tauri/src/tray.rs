@@ -1,0 +1,281 @@
+//! Tray icon and its menu.
+use crate::state::{lock, AppState};
+use sr_core::{Command, PresetId, RecState, Settings};
+use std::sync::atomic::Ordering;
+use tauri::image::Image;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager};
+
+const TRAY_ID: &str = "main";
+const START: &str = "start";
+const STOP: &str = "stop";
+const SETTINGS: &str = "settings";
+const OPEN_DIR: &str = "open_dir";
+const QUIT: &str = "quit";
+const PRESET_PREFIX: &str = "preset:";
+
+const RECORDING_ICON: &[u8] = include_bytes!("../icons/recording.png");
+
+/// What the menu shows, independent of Tauri.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuModel {
+    pub header: &'static str,
+    pub presets: Vec<PresetItem>,
+    pub start_enabled: bool,
+    pub stop_enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresetItem {
+    pub id: PresetId,
+    pub name: String,
+    pub checked: bool,
+    pub enabled: bool,
+}
+
+pub fn is_recording(state: RecState) -> bool {
+    matches!(state, RecState::Recording | RecState::Tail { .. })
+}
+
+pub fn model(s: &Settings, state: RecState) -> MenuModel {
+    let recording = is_recording(state);
+    let header = match state {
+        RecState::NoTarget => "Окно не найдено",
+        RecState::Ready if s.pre_roll_secs > 0 => "Буфер идёт",
+        RecState::Ready => "Готов к записи",
+        RecState::Recording | RecState::Tail { .. } => "Идёт запись",
+    };
+    let presets = s
+        .presets
+        .iter()
+        .map(|p| PresetItem {
+            id: p.id,
+            name: p.name.clone(),
+            checked: s.active_preset == Some(p.id),
+            enabled: !recording,
+        })
+        .collect();
+    MenuModel {
+        header,
+        presets,
+        start_enabled: !recording,
+        stop_enabled: state == RecState::Recording,
+    }
+}
+
+/// Creates the tray icon (once, at startup) with the current menu.
+pub fn create(app: &AppHandle) -> tauri::Result<()> {
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+        .tooltip("Screen Record")
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()));
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    refresh(app);
+    Ok(())
+}
+
+/// Rebuilds the menu from the managed state. Call on the main thread.
+pub fn refresh(app: &AppHandle) {
+    let Some(st) = app.try_state::<AppState>() else {
+        return;
+    };
+    let s = lock(&st.settings).clone();
+    let state = *lock(&st.rec_state);
+    rebuild(app, &s, state);
+}
+
+/// Replaces the tray menu and icon for `s` and `state`.
+pub fn rebuild(app: &AppHandle, s: &Settings, state: RecState) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    match build_menu(app, &model(s, state)) {
+        Ok(menu) => {
+            if let Err(e) = tray.set_menu(Some(menu)) {
+                eprintln!("screen-record: tray menu: {e}");
+            }
+        }
+        Err(e) => eprintln!("screen-record: tray menu: {e}"),
+    }
+    let icon = if is_recording(state) {
+        Image::from_bytes(RECORDING_ICON).ok()
+    } else {
+        app.default_window_icon().cloned()
+    };
+    let _ = tray.set_icon(icon);
+}
+
+fn build_menu(app: &AppHandle, m: &MenuModel) -> tauri::Result<Menu<tauri::Wry>> {
+    let none = None::<&str>;
+    let menu = Menu::new(app)?;
+    menu.append(&MenuItem::with_id(app, "header", m.header, false, none)?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    if !m.presets.is_empty() {
+        for p in &m.presets {
+            let id = format!("{PRESET_PREFIX}{}", p.id);
+            menu.append(&CheckMenuItem::with_id(
+                app, id, &p.name, p.enabled, p.checked, none,
+            )?)?;
+        }
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    menu.append(&MenuItem::with_id(
+        app,
+        START,
+        "Начать запись",
+        m.start_enabled,
+        none,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        STOP,
+        "Остановить запись",
+        m.stop_enabled,
+        none,
+    )?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(app, SETTINGS, "Настройки…", true, none)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        OPEN_DIR,
+        "Открыть папку записей",
+        true,
+        none,
+    )?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(app, QUIT, "Выход", true, none)?)?;
+    Ok(menu)
+}
+
+fn on_menu(app: &AppHandle, id: &str) {
+    let Some(st) = app.try_state::<AppState>() else {
+        return;
+    };
+    match id {
+        START => {
+            let _ = st.tx.send(Command::Start);
+        }
+        STOP => {
+            let _ = st.tx.send(Command::Stop);
+        }
+        SETTINGS => crate::show_settings(app),
+        OPEN_DIR => open_output_dir(&lock(&st.settings).output_dir),
+        QUIT => {
+            crate::shutdown(app);
+            app.exit(0);
+        }
+        _ => {
+            if let Some(Ok(preset)) = id.strip_prefix(PRESET_PREFIX).map(str::parse) {
+                select_preset(app, &st, preset);
+            }
+        }
+    }
+}
+
+/// Makes `id` the active preset (outside recording), saves and tells the engine.
+fn select_preset(app: &AppHandle, st: &AppState, id: PresetId) {
+    if !st.recording.load(Ordering::SeqCst) {
+        let changed = {
+            let mut s = lock(&st.settings);
+            (s.active_preset != Some(id)).then(|| {
+                s.active_preset = Some(id);
+                s.clone()
+            })
+        };
+        if let Some(s) = changed {
+            if let Err(e) = s.save(&st.settings_path) {
+                eprintln!("screen-record: save settings: {e}");
+            }
+            let _ = st.tx.send(Command::SettingsChanged(s));
+        }
+    }
+    // The check item toggled itself; restore the real marks.
+    refresh(app);
+}
+
+/// Opens the output folder in Explorer, creating it first if missing.
+fn open_output_dir(dir: &std::path::Path) {
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        eprintln!("screen-record: create {}: {e}", dir.display());
+    }
+    if let Err(e) = std::process::Command::new("explorer.exe").arg(dir).spawn() {
+        eprintln!("screen-record: cannot start explorer: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sr_core::{Preset, PresetTarget};
+    use std::time::Duration;
+
+    fn settings(pre: u32) -> Settings {
+        let p = |name: &str| Preset {
+            id: uuid::Uuid::new_v4(),
+            name: name.into(),
+            target: PresetTarget::Monitor {
+                device_name: "d".into(),
+                width: 1,
+                height: 1,
+            },
+        };
+        let presets = vec![p("Первый"), p("Второй")];
+        Settings {
+            pre_roll_secs: pre,
+            active_preset: Some(presets[1].id),
+            presets,
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn header_per_state() {
+        let s = settings(60);
+        let header = |s: &Settings, st| model(s, st).header;
+        assert_eq!(header(&s, RecState::Ready), "Буфер идёт");
+        assert_eq!(header(&settings(0), RecState::Ready), "Готов к записи");
+        assert_eq!(header(&s, RecState::Recording), "Идёт запись");
+        let tail = RecState::Tail {
+            until: Duration::from_secs(5),
+        };
+        assert_eq!(header(&s, tail), "Идёт запись");
+        assert_eq!(header(&s, RecState::NoTarget), "Окно не найдено");
+    }
+
+    #[test]
+    fn presets_checked_and_locked_while_recording() {
+        let s = settings(60);
+        let m = model(&s, RecState::Ready);
+        let names: Vec<_> = m.presets.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Первый", "Второй"]);
+        assert_eq!(
+            m.presets.iter().map(|p| p.checked).collect::<Vec<_>>(),
+            [false, true]
+        );
+        assert_eq!(m.presets[0].id, s.presets[0].id);
+        assert!(m.presets.iter().all(|p| p.enabled));
+
+        let m = model(&s, RecState::Recording);
+        assert!(m.presets.iter().all(|p| !p.enabled));
+    }
+
+    #[test]
+    fn start_stop_enabled_by_state() {
+        let s = settings(60);
+        let flags = |st| {
+            let m = model(&s, st);
+            (m.start_enabled, m.stop_enabled)
+        };
+        assert_eq!(flags(RecState::NoTarget), (true, false));
+        assert_eq!(flags(RecState::Ready), (true, false));
+        assert_eq!(flags(RecState::Recording), (false, true));
+        let tail = RecState::Tail {
+            until: Duration::from_secs(5),
+        };
+        assert_eq!(flags(tail), (false, false));
+    }
+}

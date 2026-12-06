@@ -1,0 +1,21 @@
+[package]
+name = "screen-record"
+version = "0.1.0"
+edition = "2021"
+description = "Screen Record tray app"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+chrono = "0.4"
+dirs = "5"
+sr-core = { path = "../../crates/core" }
+sr-win = { path = "../../crates/win" }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+
+[dev-dependencies]
+uuid = { version = "1", features = ["v4"] }

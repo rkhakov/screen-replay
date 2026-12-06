@@ -14,6 +14,8 @@ pub enum Notice {
     SaveFailed(String),
     MonitorChanged(String),
     NoPresets,
+    /// Hotkeys that could not be registered, joined with ", ".
+    HotkeyBusy(String),
 }
 
 impl Notice {
@@ -38,6 +40,7 @@ impl Notice {
                 format!("Монитор пресета «{n}» изменился — настройте заново")
             }
             Notice::NoPresets => "Нет активного пресета — создайте его в настройках".into(),
+            Notice::HotkeyBusy(keys) => format!("Хоткей занят: {keys}"),
         }
     }
 
@@ -99,6 +102,10 @@ mod tests {
         assert_eq!(
             Notice::NoPresets.text(),
             "Нет активного пресета — создайте его в настройках"
+        );
+        assert_eq!(
+            Notice::HotkeyBusy("Ctrl+Shift+F9, Ctrl+Shift+F11".into()).text(),
+            "Хоткей занят: Ctrl+Shift+F9, Ctrl+Shift+F11"
         );
     }
 
