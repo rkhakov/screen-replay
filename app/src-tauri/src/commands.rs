@@ -42,10 +42,14 @@ pub struct FieldError {
 }
 
 /// Why `save_settings` refused: a general `message`, or field errors.
+/// `recording`: refused only because a recording runs; the window holds the
+/// edit and sends it again afterwards (it may not have heard of the
+/// recording yet).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SaveError {
     pub message: Option<String>,
     pub fields: Vec<FieldError>,
+    pub recording: bool,
 }
 
 impl SaveError {
@@ -53,6 +57,14 @@ impl SaveError {
         Self {
             message: Some(m.into()),
             fields: Vec::new(),
+            recording: false,
+        }
+    }
+
+    fn recording() -> Self {
+        Self {
+            recording: true,
+            ..Self::message(RECORDING_MSG)
         }
     }
 }
@@ -269,13 +281,14 @@ pub fn save_settings(
 ) -> Result<HotkeyStatus, SaveError> {
     let mut s = s;
     if state.recording.load(Ordering::SeqCst) {
-        return Err(SaveError::message(RECORDING_MSG));
+        return Err(SaveError::recording());
     }
     let fields = field_errors(&s);
     if !fields.is_empty() {
         return Err(SaveError {
             message: None,
             fields,
+            recording: false,
         });
     }
     fix_active_preset(&mut s);
@@ -320,18 +333,18 @@ pub fn get_log_path(state: State<'_, AppState>) -> PathBuf {
 pub fn open_log_folder(state: State<'_, AppState>) -> Result<(), String> {
     let dir = log_dir(&state).ok_or_else(|| "Папка журнала не найдена".to_string())?;
     let log = crate::logfile::log_path(&dir);
-    // Explorer understands only backslashes.
-    let win_path = |p: &std::path::Path| p.display().to_string().replace('/', "\\");
-    let mut cmd = std::process::Command::new("explorer.exe");
-    if log.is_file() {
-        cmd.arg(format!("/select,{}", win_path(&log)));
+    let opened = if log.is_file() {
+        sr_win::reveal_in_explorer(&log)
     } else {
         std::fs::create_dir_all(&dir).map_err(|e| format!("Не удалось открыть папку: {e}"))?;
-        cmd.arg(win_path(&dir));
-    }
-    cmd.spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Не удалось открыть Проводник: {e}"))
+        // Explorer understands only backslashes.
+        let dir = dir.display().to_string().replace('/', "\\");
+        std::process::Command::new("explorer.exe")
+            .arg(dir)
+            .spawn()
+            .map(|_| ())
+    };
+    opened.map_err(|e| format!("Не удалось открыть Проводник: {e}"))
 }
 
 /// The log lives next to the settings file.
@@ -651,10 +664,23 @@ mod tests {
                 field: "fps",
                 message: "x".into(),
             }],
+            recording: false,
         };
         assert_eq!(
             serde_json::to_string(&e).unwrap(),
-            r#"{"message":null,"fields":[{"field":"fps","message":"x"}]}"#
+            r#"{"message":null,"fields":[{"field":"fps","message":"x"}],"recording":false}"#
+        );
+    }
+
+    #[test]
+    fn refusal_during_recording_is_flagged_for_the_ui() {
+        let v = serde_json::to_value(SaveError::recording()).unwrap();
+        assert_eq!(v["recording"], true);
+        assert_eq!(v["message"], RECORDING_MSG);
+        assert_eq!(v["fields"], serde_json::json!([]));
+        assert_eq!(
+            serde_json::to_value(SaveError::message("x")).unwrap()["recording"],
+            false
         );
     }
 

@@ -134,8 +134,10 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 let is_recording = tray::is_recording(st);
                 recording.store(is_recording, Ordering::SeqCst);
                 let prev = std::mem::replace(&mut *lock(&rec_state), st);
-                notifier.on_state(prev, st);
+                // The window first: it must know of the recording before a
+                // save it sends can be refused for it.
                 let _ = app.emit(commands::EV_REC_STATE, is_recording);
+                notifier.on_state(prev, st);
                 let h = app.clone();
                 let _ = app.run_on_main_thread(move || tray::refresh(&h));
             })

@@ -103,11 +103,17 @@ const Autosave = (() => {
     if (channels.engine.state === 'held') schedule('engine');
   }
 
-  function reset() {
-    for (const c of Object.values(channels)) {
+  /** Whether an engine edit waits for the recording to end. */
+  function held() {
+    return channels.engine.state === 'held';
+  }
+
+  /** Back to idle; a held engine edit stays held when `keepHeld`. */
+  function reset(keepHeld) {
+    for (const [name, c] of Object.entries(channels)) {
       clearTimeout(c.timer);
       c.timer = null;
-      c.state = 'idle';
+      if (!(keepHeld && name === 'engine' && c.state === 'held')) c.state = 'idle';
     }
     failMessage = '';
     render();
@@ -123,9 +129,13 @@ const Autosave = (() => {
   };
 
   async function saveEngine() {
-    if (app.recording) return 'held';
     failMessage = '';
+    // Into the working copy first, so a held edit survives a reload.
     const errors = Fields.collect(); // updates app.settings with valid values
+    if (app.recording) {
+      FieldErrors.show(errors);
+      return 'held';
+    }
     let s = clone(app.settings);
     for (let attempt = 0; ; attempt++) {
       try {
@@ -133,7 +143,8 @@ const Autosave = (() => {
         app.saved = s;
         break;
       } catch (e) {
-        if (app.recording) return 'held';
+        // Refused for a recording this window may not have heard of yet.
+        if (app.recording || (e && e.recording)) return 'held';
         const fields = e && Array.isArray(e.fields) ? e.fields : [];
         if (!fields.length) {
           failMessage = e && e.message ? e.message : String(e);
@@ -204,5 +215,5 @@ const Autosave = (() => {
     if (ic) btn.querySelector('use').setAttribute('href', `#i-${ic}`);
   }
 
-  return { schedule, now, flush, resume, reset, render };
+  return { schedule, now, flush, resume, held, reset, render };
 })();

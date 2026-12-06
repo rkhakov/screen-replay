@@ -10,14 +10,17 @@ const Main = (() => {
       invoke('list_monitors'),
       invoke('get_log_path'),
     ]);
-    app.settings = s;
+    // An engine edit held for the recording is kept: the working copy stays,
+    // only indication and theme (saved live) are taken from the Rust side.
+    const held = Autosave.held() && app.settings !== null;
+    app.settings = held ? { ...app.settings, indication: s.indication, theme: s.theme } : s;
     app.saved = clone(s);
     app.hotkeyStatus = status;
     app.monitors = mons;
     PageTheme.set(s.theme);
     $('log-path').textContent = logPath;
     $('log-path').title = logPath;
-    Autosave.reset();
+    Autosave.reset(held);
     FieldErrors.show({});
     Fields.render();
     Presets.render();

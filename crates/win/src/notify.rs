@@ -33,12 +33,9 @@ impl Notifier for ToastNotifier {
     fn notify(&self, n: &Notice) {
         let mut toast = Toast::new(&self.app_id).title(TITLE).text1(&n.text());
         if let Some(path) = n.opens_file() {
-            let arg = explorer_select_arg(path);
+            let path = path.to_path_buf();
             toast = toast.on_activated(move |_| {
-                if let Err(e) = std::process::Command::new("explorer.exe")
-                    .raw_arg(&arg)
-                    .spawn()
-                {
+                if let Err(e) = reveal_in_explorer(&path) {
                     log::warn!("cannot start explorer: {e}");
                 }
                 Ok(())
@@ -48,6 +45,14 @@ impl Notifier for ToastNotifier {
             log::warn!("toast failed: {e}");
         }
     }
+}
+
+/// Opens Explorer on the folder of `path` with the file selected.
+pub fn reveal_in_explorer(path: &Path) -> std::io::Result<()> {
+    std::process::Command::new("explorer.exe")
+        .raw_arg(explorer_select_arg(path))
+        .spawn()
+        .map(|_| ())
 }
 
 /// Raw `explorer.exe` argument that opens the folder of `path` with the file
