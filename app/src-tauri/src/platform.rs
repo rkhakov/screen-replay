@@ -135,8 +135,7 @@ mod imp {
     };
     use sr_core::i18n::tr;
     use sr_core::{
-        CaptureEvent, CaptureSource, CaptureTarget, EncoderParams, MonitorInfo, Notice, Notifier,
-        VideoEncoder, WindowId,
+        CaptureSource, EncoderParams, MonitorInfo, Notice, Notifier, VideoEncoder, WindowId,
     };
     use std::path::{Path, PathBuf};
     use tauri::WebviewWindow;
@@ -151,24 +150,8 @@ mod imp {
     pub type WindowSystemImpl = sr_mac::MacWindowSystem;
     pub type PlatformNotifier = LogNotifier;
 
-    /// Until ScreenCaptureKit capture lands: every start fails.
-    struct PendingCapture;
-
-    impl CaptureSource for PendingCapture {
-        fn start(
-            &mut self,
-            _target: &CaptureTarget,
-            _cursor: bool,
-            _sink: Box<dyn FnMut(CaptureEvent) + Send>,
-        ) -> anyhow::Result<()> {
-            Err(anyhow!("capture not implemented yet"))
-        }
-
-        fn stop(&mut self) {}
-    }
-
-    pub fn new_capture(_fps: u32) -> Box<dyn CaptureSource> {
-        Box::new(PendingCapture)
+    pub fn new_capture(fps: u32) -> Box<dyn CaptureSource> {
+        Box::new(sr_mac::SckCapture::new(fps))
     }
 
     /// Until the VideoToolbox encoder lands: always fails.

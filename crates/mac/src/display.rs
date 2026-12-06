@@ -117,7 +117,7 @@ fn active_displays() -> Vec<CGDirectDisplayID> {
     ids
 }
 
-fn uuid_of(d: CGDirectDisplayID) -> Option<String> {
+pub(crate) fn uuid_of(d: CGDirectDisplayID) -> Option<String> {
     let uuid = unsafe { CGDisplayCreateUUIDFromDisplayID(d) }?;
     // SAFETY: a "Create" function returns a retained object.
     let uuid = unsafe { CFRetained::from_raw(uuid) };
@@ -132,7 +132,7 @@ fn display_of(uuid: &str) -> Option<CGDirectDisplayID> {
 }
 
 /// The display's current mode in pixels (a Retina mode's backing size).
-fn pixel_size(d: CGDirectDisplayID) -> Option<(u32, u32)> {
+pub(crate) fn pixel_size(d: CGDirectDisplayID) -> Option<(u32, u32)> {
     let mode = CGDisplayCopyDisplayMode(d)?;
     let w = CGDisplayMode::pixel_width(Some(&mode));
     let h = CGDisplayMode::pixel_height(Some(&mode));

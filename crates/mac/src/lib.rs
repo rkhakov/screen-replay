@@ -6,12 +6,18 @@
 //! display's scale), with the origin at the primary display's top-left.
 //! Monitor `device_name`s are display UUIDs; a `WindowId` is a
 //! `CGWindowID`.
+mod capture;
 mod display;
 mod permission;
 mod shell;
 mod sound;
 mod windows_list;
 
+pub use capture::SckCapture;
+#[doc(hidden)]
+pub use capture::{
+    build_filter_spec, DisplayEntry, FilterSpec, PointRect, ShareableSnapshot, WindowEntry,
+};
 pub use display::{
     device_of_window, monitor_label, primary_work_area, scale_of_device, ui_language_is_russian,
     work_area_of_device,
