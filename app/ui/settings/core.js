@@ -1,7 +1,8 @@
 // Settings window: shared state and helpers. The window talks to the Rust
 // side through window.__TAURI__ (app.withGlobalTauri); see
 // app/src-tauri/src/commands.rs. Scripts are plain (no bundler) and share
-// the page's global scope; load order is in index.html.
+// the page's global scope; load order is in index.html. Texts come from
+// i18n.js: t(key, args).
 'use strict';
 
 const { invoke } = window.__TAURI__.core;
@@ -17,8 +18,6 @@ const app = {
   hotkeyStatus: { invalid: [], busy: [] },
   recording: false,
 };
-
-const LOCKED_TITLE = 'Недоступно во время записи';
 
 function clone(v) {
   return JSON.parse(JSON.stringify(v));
@@ -57,26 +56,32 @@ function shortDevice(name) {
 }
 
 function monitorLabel(m, i) {
-  return `Монитор ${i + 1} — ${shortDevice(m.device_name)} ${m.width}×${m.height}`;
+  return `${t('ui.monitor_n', { n: i + 1 })} — ${shortDevice(m.device_name)} ${m.width}×${m.height}`;
+}
+
+/** "1280×720 at (0, 0)" */
+function rectLabel(r) {
+  return t('ui.rect', { w: r.w, h: r.h, x: r.x, y: r.y });
 }
 
 function kindOf(target) {
   return target.Window ? 'window' : target.Monitor ? 'monitor' : 'region';
 }
 
-function describeTarget(t) {
-  if (t.Window) {
-    const title = t.Window.title_contains ? ` · «${t.Window.title_contains}»` : '';
-    return `Окно ${t.Window.exe_name}${title}`;
+function describeTarget(target) {
+  const { Window: w, Monitor: mon, Region: reg } = target;
+  if (w) {
+    return w.title_contains
+      ? t('ui.target.window_title', { exe: w.exe_name, title: w.title_contains })
+      : t('ui.target.window', { exe: w.exe_name });
   }
-  if (t.Monitor) {
-    const i = app.monitors.findIndex((m) => m.device_name === t.Monitor.device_name);
-    const n = i >= 0 ? `Монитор ${i + 1}` : 'Монитор';
-    return `${n} · ${shortDevice(t.Monitor.device_name)} ${t.Monitor.width}×${t.Monitor.height}`;
+  if (mon) {
+    const i = app.monitors.findIndex((m) => m.device_name === mon.device_name);
+    const n = i >= 0 ? t('ui.monitor_n', { n: i + 1 }) : t('ui.kind.monitor');
+    return `${n} · ${shortDevice(mon.device_name)} ${mon.width}×${mon.height}`;
   }
-  if (t.Region) {
-    const r = t.Region.rect;
-    return `Область ${r.w}×${r.h} от (${r.x}, ${r.y}) · ${shortDevice(t.Region.device_name)}`;
+  if (reg) {
+    return `${t('ui.target.region', { rect: rectLabel(reg.rect) })} · ${shortDevice(reg.device_name)}`;
   }
   return '';
 }

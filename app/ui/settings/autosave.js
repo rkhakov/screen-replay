@@ -1,20 +1,28 @@
 // Autosave: two independent channels with a ~400 ms debounce.
 //   engine — the recording settings, through `save_settings` (refused while
 //            recording, so held until the recording ends);
-//   ui     — indication and theme, through `save_ui_settings` (always live).
+//   ui     — indication, theme and language, through `save_ui_settings`
+//            (always live).
 // An invalid field is never sent: the working copy keeps its last valid
 // value, the field is marked, and everything else is saved.
 'use strict';
 
-/** Field errors, by field: pre_roll, post_roll, fps, hotkeys, presets. */
+/**
+ * Field errors, by field (pre_roll, post_roll, fps, hotkeys, presets): a list
+ * of {key, args} each, or {message} for a text without a key.
+ */
 const FieldErrors = (() => {
   const INPUTS = { pre_roll: ['pre'], post_roll: ['post'], fps: ['fps'] };
   let current = {};
 
+  function text(list) {
+    return (list || []).map((e) => (e.key ? t(e.key, e.args) : e.message)).join(' ');
+  }
+
   function show(errors) {
     current = errors;
     document.querySelectorAll('.err[data-field]').forEach((e) => {
-      e.textContent = errors[e.dataset.field] || '';
+      e.textContent = text(errors[e.dataset.field]);
     });
     for (const [field, ids] of Object.entries(INPUTS)) {
       for (const id of ids) {
@@ -36,11 +44,11 @@ const FieldErrors = (() => {
 const Autosave = (() => {
   const DELAY = 400;
   const STATUS = {
-    idle: [null, 'Изменения сохраняются автоматически'],
-    saving: ['sync', 'Сохраняю…'],
-    held: ['info', 'Сохраню после окончания записи'],
-    saved: ['check', 'Сохранено'],
-    error: ['alert', 'Есть ошибки'],
+    idle: [null, 'ui.status.idle'],
+    saving: ['sync', 'ui.status.saving'],
+    held: ['info', 'ui.status.held'],
+    saved: ['check', 'ui.status.saved'],
+    error: ['alert', 'ui.status.error'],
   };
   let failMessage = ''; // a general (not per-field) failure, shown as is
 
@@ -152,7 +160,7 @@ const Autosave = (() => {
           return 'error';
         }
         for (const f of fields) {
-          errors[f.field] = errors[f.field] ? `${errors[f.field]} ${f.message}` : f.message;
+          errors[f.field] = [...(errors[f.field] || []), { key: f.key, args: f.args, message: f.message }];
         }
         // Keep the last accepted value of each rejected field and save the
         // rest; preset errors cannot be fixed that way.
@@ -182,9 +190,9 @@ const Autosave = (() => {
   // ---- ui channel ----
 
   async function saveUi() {
-    const { indication, theme } = app.settings;
+    const { indication, theme, language } = app.settings;
     try {
-      await invoke('save_ui_settings', { indication, theme });
+      await invoke('save_ui_settings', { indication, theme, language });
     } catch (e) {
       failMessage = String(e);
       return 'error';
@@ -192,6 +200,7 @@ const Autosave = (() => {
     if (app.saved) {
       app.saved.indication = clone(indication);
       app.saved.theme = theme;
+      app.saved.language = language;
     }
     return 'saved';
   }
@@ -206,11 +215,11 @@ const Autosave = (() => {
     else if (states.includes('held')) kind = 'held';
     else if (states.includes('saved')) kind = 'saved';
 
-    const [ic, text] = STATUS[kind];
+    const [ic, key] = STATUS[kind];
     const btn = $('status');
     btn.dataset.kind = kind;
     const showFail = kind === 'error' && failMessage && !FieldErrors.any();
-    $('status-text').textContent = showFail ? 'Не удалось сохранить' : text;
+    $('status-text').textContent = t(showFail ? 'ui.status.save_failed' : key);
     btn.title = showFail ? failMessage : '';
     if (ic) btn.querySelector('use').setAttribute('href', `#i-${ic}`);
   }

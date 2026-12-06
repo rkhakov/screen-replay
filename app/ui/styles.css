@@ -401,8 +401,8 @@ h1, h2, p { margin: 0; }
 }
 .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
 .switch-text { min-width: 40px; text-align: right; }
-.switch-text::after { content: "Откл."; }
-.switch:has(input:checked) .switch-text::after { content: "Вкл."; }
+.switch-text::after { content: attr(data-off); } /* filled from the locale */
+.switch:has(input:checked) .switch-text::after { content: attr(data-on); }
 .track {
   position: relative;
   width: 40px;

@@ -1,4 +1,4 @@
-// Section «Пресеты»: preset cards, the «Добавить» menu, the preset editor
+// Section Presets: preset cards, the Add menu, the preset editor
 // dialog and the delete confirmation. Preset changes are saved at once.
 'use strict';
 
@@ -23,19 +23,19 @@ const Presets = (() => {
     const text = el('div', 'preset-text');
     const name = el('div', 'preset-name');
     name.append(el('span', '', p.name));
-    if (active) name.append(el('span', 'badge', 'Активный'));
+    if (active) name.append(el('span', 'badge', t('ui.presets.active')));
     const desc = el('div', 'preset-desc', describeTarget(p.target));
     desc.title = desc.textContent;
     text.append(name, desc);
 
     const actions = el('div', 'preset-actions');
     if (!active) {
-      const make = button('Сделать активным', null, () => makeActive(p.id));
+      const make = button(t('ui.presets.make_active'), null, () => makeActive(p.id));
       actions.append(make);
     }
     actions.append(
-      iconButton('Изменить', 'edit', () => Editor.open(kindOf(p.target), p)),
-      iconButton('Удалить', 'trash', () => confirmDelete(p)),
+      iconButton(t('ui.presets.edit'), 'edit', () => Editor.open(kindOf(p.target), p)),
+      iconButton(t('ui.presets.delete'), 'trash', () => confirmDelete(p)),
     );
     li.append(tile, text, actions);
     return li;
@@ -72,7 +72,7 @@ const Presets = (() => {
 
   function confirmDelete(p) {
     const dlg = $('confirm');
-    $('confirm-text').textContent = `Пресет «${p.name}» будет удалён. Это действие нельзя отменить.`;
+    $('confirm-text').textContent = t('ui.confirm.text', { name: p.name });
     dlg.returnValue = '';
     dlg.onclose = () => {
       if (dlg.returnValue !== 'yes' || app.recording) return;
@@ -84,7 +84,7 @@ const Presets = (() => {
     dlg.showModal();
   }
 
-  // ---- «Добавить» menu ----
+  // ---- Add menu ----
 
   function openMenu() {
     $('add-menu').hidden = false;
@@ -148,9 +148,9 @@ const Editor = (() => {
   };
 
   const TITLES = {
-    window: ['Новый пресет — окно', 'Пресет — окно'],
-    monitor: ['Новый пресет — монитор', 'Пресет — монитор'],
-    region: ['Новый пресет — область', 'Пресет — область'],
+    window: ['ui.ed.new_window', 'ui.ed.edit_window'],
+    monitor: ['ui.ed.new_monitor', 'ui.ed.edit_monitor'],
+    region: ['ui.ed.new_region', 'ui.ed.edit_region'],
   };
 
   function open(kind, preset) {
@@ -161,8 +161,8 @@ const Editor = (() => {
     state.chosenId = null;
     state.rect = null;
     state.autoName = !preset;
-    $('ed-title').textContent = TITLES[kind][preset ? 1 : 0];
-    $('ed-error').textContent = '';
+    renderTitle();
+    showError('');
     setCount('', '');
     $('ed-name').value = preset ? preset.name : '';
     $('ed-windows').hidden = kind !== 'window';
@@ -179,8 +179,8 @@ const Editor = (() => {
       loadWindowList();
       updateCount();
     } else {
-      const t = preset ? (preset.target.Monitor || preset.target.Region) : null;
-      fillMonitorSelect(t ? t.device_name : null);
+      const old = preset ? (preset.target.Monitor || preset.target.Region) : null;
+      fillMonitorSelect(old ? old.device_name : null);
       if (kind === 'region') {
         const r = preset ? preset.target.Region : null;
         state.rect = r ? { ...r.rect } : null;
@@ -189,7 +189,7 @@ const Editor = (() => {
         const m = selectedMonitor();
         if (r && m && (m.width !== r.monitor_width || m.height !== r.monitor_height)) {
           state.rect = null;
-          $('ed-error').textContent = 'Разрешение монитора изменилось — выделите область заново';
+          showError('ui.ed.resolution_changed');
         }
         renderRect();
       }
@@ -203,6 +203,36 @@ const Editor = (() => {
     if ($('editor').open) $('editor').close();
   }
 
+  function renderTitle() {
+    $('ed-title').textContent = t(TITLES[state.kind][state.preset ? 1 : 0]);
+  }
+
+  // The error under the form: a text key (shown again in a new language),
+  // or a text from the Rust side kept as is.
+  let error = { key: '' };
+  function showError(key, text) {
+    error = { key, text };
+    $('ed-error').textContent = key ? t(key) : text || '';
+  }
+
+  /** An open editor redraws its texts; what is typed and chosen stays. */
+  function relabel() {
+    if (!$('editor').open) return;
+    renderTitle();
+    showError(error.key, error.text);
+    if (state.kind === 'window') {
+      for (const n of $('ed-window-list').querySelectorAll('.none')) n.textContent = t('ui.ed.no_windows');
+      for (const n of $('ed-window-list').querySelectorAll('.note')) n.textContent = t('ui.ed.minimized');
+      updateCount();
+    } else {
+      const sel = $('ed-monitor');
+      const value = sel.value;
+      fillMonitorSelect(value || null);
+      if (state.kind === 'region') renderRect();
+      suggestName(); // only while the name was not typed in
+    }
+  }
+
   function fillMonitorSelect(deviceName) {
     const sel = $('ed-monitor');
     sel.textContent = '';
@@ -212,7 +242,7 @@ const Editor = (() => {
       sel.append(o);
     });
     if (deviceName && !app.monitors.some((m) => m.device_name === deviceName)) {
-      const o = el('option', '', `${shortDevice(deviceName)} (не подключён)`);
+      const o = el('option', '', t('ui.ed.not_connected', { device: shortDevice(deviceName) }));
       o.value = deviceName;
       sel.append(o);
     }
@@ -227,12 +257,14 @@ const Editor = (() => {
     if (!state.autoName) return;
     if (state.kind === 'window') return; // set when a window is chosen
     const i = app.monitors.findIndex((m) => m.device_name === $('ed-monitor').value);
-    const n = i >= 0 ? ` ${i + 1}` : '';
-    $('ed-name').value = state.kind === 'monitor' ? `Монитор${n}` : `Область${n}`;
+    const [named, plain] = state.kind === 'monitor'
+      ? ['ui.monitor_n', 'ui.kind.monitor']
+      : ['ui.region_n', 'ui.kind.region'];
+    $('ed-name').value = i >= 0 ? t(named, { n: i + 1 }) : t(plain);
   }
 
   // Each load bumps the generation; snapshot results of an older one (a
-  // newer «Обновить», or the editor closed) are dropped.
+  // newer Refresh, or the editor closed) are dropped.
   let listGen = 0;
   const SHOTS_IN_FLIGHT = 3;
   let shotsInFlight = 0; // across generations: stale requests still count
@@ -267,7 +299,7 @@ const Editor = (() => {
     const windows = await invoke('list_windows');
     if (gen !== listGen) return;
     if (!windows.length) {
-      const none = el('li', 'none', 'Нет открытых окон');
+      const none = el('li', 'none', t('ui.ed.no_windows'));
       none.setAttribute('role', 'presentation');
       list.append(none);
     }
@@ -284,7 +316,7 @@ const Editor = (() => {
 
   // The card to highlight: the window chosen in this editor, else (an
   // existing preset just opened) the one window the preset matches now —
-  // exe equal and title containing «Часть заголовка», case-insensitive,
+  // exe equal and title containing the title part, case-insensitive,
   // as the matcher does. None when it is gone or not unique.
   function selectedWindowId(windows) {
     if (state.chosenId !== null) {
@@ -350,7 +382,7 @@ const Editor = (() => {
   }
 
   // Fills a card from a `window_thumbnail` result: the snapshot, else the
-  // large icon (with «Свёрнуто» for a minimized window), else the placeholder.
+  // large icon (with Minimized for a minimized window), else the placeholder.
   function showShot(li, shot) {
     if (!shot) return; // the window is gone
     if (shot.icon) li.querySelector('.app-ic').replaceWith(img(shot.icon, 'app-ic'));
@@ -360,7 +392,7 @@ const Editor = (() => {
     } else if (shot.icon || shot.minimized) {
       const big = el('div', 'big');
       big.append(shot.icon ? img(shot.icon, 'big-ic') : icon('window', 'ph'));
-      if (shot.minimized) big.append(el('span', 'note', 'Свёрнуто'));
+      if (shot.minimized) big.append(el('span', 'note', t('ui.ed.minimized')));
       thumb.replaceChildren(big);
     }
   }
@@ -385,9 +417,9 @@ const Editor = (() => {
       const seq = ++countSeq;
       const n = await invoke('count_matches', { exe: state.exe, title: $('ed-title-part').value });
       if (seq !== countSeq) return; // a newer request is on its way
-      let text = 'Сейчас подходит ровно одно окно';
-      if (n === 0) text = 'Сейчас таких окон нет — пресет сработает, когда окно откроется';
-      else if (n > 1) text = `Сейчас подходит окон: ${n} — уточните часть заголовка`;
+      let text = t('ui.ed.count_one');
+      if (n === 0) text = t('ui.ed.count_none');
+      else if (n > 1) text = t('ui.ed.count_many', { n });
       setCount(text, n === 1 ? 'good' : 'bad');
     }, 200);
   }
@@ -395,17 +427,17 @@ const Editor = (() => {
   function renderRect() {
     const r = state.rect;
     const span = $('ed-rect');
-    span.textContent = r ? `${r.w}×${r.h} от (${r.x}, ${r.y})` : 'Не выбрана';
+    span.textContent = r ? rectLabel(r) : t('ui.ed.rect_none');
     span.className = r ? '' : 'none';
   }
 
   async function pickRegion() {
     const m = selectedMonitor();
     if (!m) {
-      $('ed-error').textContent = 'Монитор не подключён';
+      showError('ui.ed.monitor_missing');
       return;
     }
-    $('ed-error').textContent = '';
+    showError('');
     try {
       const rect = await invoke('pick_region', { deviceName: m.device_name });
       if (rect) {
@@ -413,22 +445,23 @@ const Editor = (() => {
         renderRect();
       }
     } catch (e) {
-      $('ed-error').textContent = String(e);
+      showError('', String(e));
     }
   }
 
+  /** The preset target, or the key of what is missing. */
   function target() {
     if (state.kind === 'window') {
-      if (!state.exe) return 'Выберите окно в списке';
+      if (!state.exe) return 'ui.ed.choose_window';
       return { Window: { exe_name: state.exe, title_contains: $('ed-title-part').value.trim() } };
     }
     const m = selectedMonitor();
     if (state.kind === 'monitor') {
-      if (!m) return 'Выберите подключённый монитор';
+      if (!m) return 'ui.ed.choose_monitor';
       return { Monitor: { device_name: m.device_name, width: m.width, height: m.height } };
     }
-    if (!m) return 'Выберите подключённый монитор';
-    if (!state.rect) return 'Выделите область';
+    if (!m) return 'ui.ed.choose_monitor';
+    if (!state.rect) return 'ui.ed.select_region';
     return {
       Region: {
         device_name: m.device_name,
@@ -443,19 +476,19 @@ const Editor = (() => {
     e.preventDefault();
     const name = $('ed-name').value.trim();
     if (!name) {
-      $('ed-error').textContent = 'Введите название пресета';
+      showError('ui.ed.enter_name');
       return;
     }
-    const t = target();
-    if (typeof t === 'string') {
-      $('ed-error').textContent = t;
+    const tgt = target();
+    if (typeof tgt === 'string') {
+      showError(tgt);
       return;
     }
     if (state.preset) {
       state.preset.name = name;
-      state.preset.target = t;
+      state.preset.target = tgt;
     } else {
-      const p = { id: uuid4(), name, target: t };
+      const p = { id: uuid4(), name, target: tgt };
       app.settings.presets.push(p);
       if (!app.settings.active_preset) app.settings.active_preset = p.id;
     }
@@ -478,5 +511,5 @@ const Editor = (() => {
     $('editor-form').addEventListener('submit', submit);
   }
 
-  return { init, open, close };
+  return { init, open, close, relabel };
 })();

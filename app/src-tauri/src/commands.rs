@@ -5,18 +5,20 @@ use crate::state::{lock, sanitize, AppState, RegionPick};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use sr_core::i18n::{tr, tr_args};
+use sr_core::i18n::{self, tr, tr_args, Lang};
 use sr_core::{
-    buffer_memory_estimate_bytes, match_window, suggest_title_part, Command, Indication,
+    buffer_memory_estimate_bytes, match_window, suggest_title_part, Command, Indication, Language,
     MatchResult, MonitorInfo, PresetTarget, Rect, Settings, SettingsError, Theme, WindowId,
     WindowInfo, WindowSystem,
 };
 use sr_win::WinWindowSystem;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::atomic::Ordering;
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
+    WebviewWindowBuilder,
 };
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::Shortcut;
@@ -32,6 +34,16 @@ pub const EV_WINDOW_SHOWN: &str = "settings-shown";
 /// Event: the settings window was closed (hidden); the page closes the
 /// preset editor so window snapshots do not stay in memory.
 pub const EV_WINDOW_HIDDEN: &str = "settings-hidden";
+/// Event to every window: the language changed; pages fetch `get_strings`
+/// again and redraw their texts.
+pub const EV_LANGUAGE_CHANGED: &str = "language-changed";
+
+/// Window labels and the keys of their titles.
+const WINDOW_TITLES: [(&str, &str); 3] = [
+    (crate::MAIN_WINDOW, "settings.window_title"),
+    (crate::indicator::INDICATOR_WINDOW, "window.indicator"),
+    (REGION_WINDOW, "window.region_picker"),
+];
 
 /// Smallest region side, physical pixels (minimum output frame).
 const MIN_REGION: u32 = 64;
@@ -39,11 +51,44 @@ const MIN_REGION: u32 = 64;
 const FALLBACK_SIZE: (u32, u32) = (1920, 1080);
 
 /// A validation error tagged with the settings field it belongs to:
-/// `pre_roll`, `post_roll`, `fps` or `hotkeys`.
+/// `pre_roll`, `post_roll`, `fps`, `hotkeys` or `presets`. `key` and `args`
+/// let the window show it again in another language; `message` is the text
+/// in the current one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FieldError {
     pub field: &'static str,
+    pub key: &'static str,
+    pub args: BTreeMap<&'static str, String>,
     pub message: String,
+}
+
+impl FieldError {
+    pub fn new(field: &'static str, key: &'static str, args: &[(&'static str, &str)]) -> Self {
+        Self {
+            field,
+            key,
+            args: args.iter().map(|(n, v)| (*n, v.to_string())).collect(),
+            message: tr_args(key, args),
+        }
+    }
+
+    pub fn of(field: &'static str, e: &SettingsError) -> Self {
+        Self::new(field, e.key(), &[])
+    }
+}
+
+/// What `get_strings` returns: the language code and every key's text.
+#[derive(Debug, Clone, Serialize)]
+pub struct StringsPayload {
+    pub lang: String,
+    pub strings: BTreeMap<String, String>,
+}
+
+pub fn strings_payload(lang: Lang) -> StringsPayload {
+    StringsPayload {
+        lang: i18n::lang_code(lang).to_string(),
+        strings: i18n::strings(lang),
+    }
 }
 
 /// Why `save_settings` refused: a general `message`, or field errors.
@@ -128,10 +173,7 @@ pub fn field_errors(s: &Settings) -> Vec<FieldError> {
     let mut errors: Vec<FieldError> = sanitize(s.clone())
         .1
         .iter()
-        .map(|e| FieldError {
-            field: field_of(e),
-            message: e.to_string(),
-        })
+        .map(|e| FieldError::of(field_of(e), e))
         .collect();
     if errors.iter().all(|e| e.field != "hotkeys") {
         let h = &s.hotkeys;
@@ -144,10 +186,7 @@ pub fn field_errors(s: &Settings) -> Vec<FieldError> {
             .enumerate()
             .any(|(i, a)| parsed[i + 1..].contains(a));
         if dup {
-            errors.push(FieldError {
-                field: "hotkeys",
-                message: SettingsError::DuplicateHotkeys.to_string(),
-            });
+            errors.push(FieldError::of("hotkeys", &SettingsError::DuplicateHotkeys));
         }
     }
     errors.extend(s.presets.iter().filter_map(|p| match &p.target {
@@ -156,10 +195,11 @@ pub fn field_errors(s: &Settings) -> Vec<FieldError> {
             monitor_height,
             rect,
             ..
-        } if !region_fits(rect, *monitor_width, *monitor_height) => Some(FieldError {
-            field: "presets",
-            message: tr_args("error.region_invalid", &[("name", &p.name)]),
-        }),
+        } if !region_fits(rect, *monitor_width, *monitor_height) => Some(FieldError::new(
+            "presets",
+            "error.region_invalid",
+            &[("name", &p.name)],
+        )),
         _ => None,
     }));
     errors
@@ -224,10 +264,17 @@ pub fn css_to_physical(css: CssRect, dpr: f64, mon_w: u32, mon_h: u32) -> Option
     })
 }
 
-/// Puts new indication and theme into `s`, leaving every other field alone.
-pub fn merge_ui_settings(s: &mut Settings, indication: Indication, theme: Theme) {
+/// Puts new indication, theme and language into `s`, leaving every other
+/// field alone.
+pub fn merge_ui_settings(
+    s: &mut Settings,
+    indication: Indication,
+    theme: Theme,
+    language: Language,
+) {
     s.indication = indication;
     s.theme = theme;
+    s.language = language;
 }
 
 /// The window theme for `t`; `None` follows Windows.
@@ -239,15 +286,17 @@ pub fn theme_to_tauri(t: Theme) -> Option<tauri::Theme> {
     }
 }
 
-/// Stores indication and theme in the shared settings and the settings file.
-/// Allowed while recording: neither is used by the engine, which is not told.
+/// Stores indication, theme and language in the shared settings and the
+/// settings file. Allowed while recording: none is used by the engine, which
+/// is not told.
 pub fn store_ui_settings(
     state: &AppState,
     indication: Indication,
     theme: Theme,
+    language: Language,
 ) -> Result<(), String> {
     let mut s = lock(&state.settings).clone();
-    merge_ui_settings(&mut s, indication, theme);
+    merge_ui_settings(&mut s, indication, theme, language);
     s.save(&state.settings_path)
         .map_err(|e| tr_args("error.save_settings", &[("error", &e.to_string())]))?;
     *lock(&state.settings) = s;
@@ -263,7 +312,40 @@ pub fn apply_theme(app: &AppHandle, theme: Theme) {
     }
 }
 
+/// Switches the app to `language` when it resolves to another language:
+/// the tray menu, the window titles and the open pages follow at once.
+/// Notices use the new language from now on. Call on the main thread.
+pub fn apply_language(app: &AppHandle, language: Language) {
+    let lang = crate::state::resolve_lang(language);
+    if lang == i18n::lang() {
+        return;
+    }
+    i18n::set_lang(lang);
+    crate::tray::refresh(app);
+    set_window_titles(app);
+    if let Err(e) = app.emit(EV_LANGUAGE_CHANGED, ()) {
+        log::warn!("emit {EV_LANGUAGE_CHANGED}: {e}");
+    }
+}
+
+/// Sets the title of each open window in the current language.
+pub fn set_window_titles(app: &AppHandle) {
+    for (label, key) in WINDOW_TITLES {
+        if let Some(w) = app.get_webview_window(label) {
+            if let Err(e) = w.set_title(&tr(key)) {
+                log::warn!("set title of {label}: {e}");
+            }
+        }
+    }
+}
+
 // ---- commands ----
+
+/// Every UI text in the current language, for the pages' `t()`.
+#[tauri::command]
+pub fn get_strings() -> StringsPayload {
+    strings_payload(i18n::lang())
+}
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Settings {
@@ -316,18 +398,21 @@ pub fn save_settings(
     Ok(status)
 }
 
-/// Saves the indication and theme settings. Unlike [`save_settings`], works
-/// during a recording: the pill, toasts and sounds read them live.
+/// Saves the indication, theme and language settings. Unlike
+/// [`save_settings`], works during a recording: the pill, toasts, sounds and
+/// texts read them live.
 #[tauri::command]
 pub fn save_ui_settings(
     app: AppHandle,
     state: State<'_, AppState>,
     indication: Indication,
     theme: Theme,
+    language: Language,
 ) -> Result<(), String> {
     let prev_indication = lock(&state.settings).indication;
-    store_ui_settings(&state, indication, theme)?;
+    store_ui_settings(&state, indication, theme, language)?;
     apply_theme(&app, theme);
+    apply_language(&app, language);
     crate::indicator::settings_changed(&app, &prev_indication);
     Ok(())
 }
@@ -547,7 +632,10 @@ pub fn region_closed(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sr_core::{Corner, Preset};
+    use sr_core::i18n::Lang;
+    use sr_core::{Corner, Language, Preset};
+    use std::collections::BTreeMap;
+    use std::path::Path;
     use std::sync::atomic::AtomicBool;
     use std::sync::{mpsc, Arc, Mutex};
 
@@ -563,7 +651,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_ui_settings_changes_only_indication_and_theme() {
+    fn merge_ui_settings_changes_only_indication_theme_and_language() {
         let before = Settings {
             presets: vec![monitor_preset()],
             fps: 24,
@@ -571,12 +659,14 @@ mod tests {
             ..Settings::default()
         };
         let mut s = before.clone();
-        merge_ui_settings(&mut s, ui_indication(), Theme::Dark);
+        merge_ui_settings(&mut s, ui_indication(), Theme::Dark, Language::Ru);
         assert_eq!(s.indication, ui_indication());
         assert_eq!(s.theme, Theme::Dark);
+        assert_eq!(s.language, Language::Ru);
         let expected = Settings {
             indication: ui_indication(),
             theme: Theme::Dark,
+            language: Language::Ru,
             ..before
         };
         assert_eq!(
@@ -613,15 +703,17 @@ mod tests {
             region_pick: Mutex::new(None),
         };
 
-        store_ui_settings(&state, ui_indication(), Theme::Light).unwrap();
+        store_ui_settings(&state, ui_indication(), Theme::Light, Language::En).unwrap();
 
         let shared = lock(&state.settings).clone();
         assert_eq!(shared.indication, ui_indication());
         assert_eq!(shared.theme, Theme::Light);
+        assert_eq!(shared.language, Language::En);
         assert_eq!(shared.fps, 24);
         let on_disk = Settings::load(&path);
         assert_eq!(on_disk.indication, ui_indication());
         assert_eq!(on_disk.theme, Theme::Light);
+        assert_eq!(on_disk.language, Language::En);
         assert_eq!(on_disk.fps, 24);
         assert!(rx.try_recv().is_err(), "the engine is not told");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -648,18 +740,9 @@ mod tests {
         assert_eq!(
             errors,
             vec![
-                FieldError {
-                    field: "pre_roll",
-                    message: SettingsError::PreRollOutOfRange.to_string()
-                },
-                FieldError {
-                    field: "post_roll",
-                    message: SettingsError::PostRollOutOfRange.to_string()
-                },
-                FieldError {
-                    field: "fps",
-                    message: SettingsError::FpsOutOfRange.to_string()
-                },
+                FieldError::of("pre_roll", &SettingsError::PreRollOutOfRange),
+                FieldError::of("post_roll", &SettingsError::PostRollOutOfRange),
+                FieldError::of("fps", &SettingsError::FpsOutOfRange),
             ]
         );
 
@@ -677,10 +760,7 @@ mod tests {
         s.hotkeys.stop = "Shift+Control+F9".into();
         assert_eq!(
             field_errors(&s),
-            vec![FieldError {
-                field: "hotkeys",
-                message: SettingsError::DuplicateHotkeys.to_string()
-            }]
+            vec![FieldError::of("hotkeys", &SettingsError::DuplicateHotkeys)]
         );
         // Unparsable strings are not duplicates of anything here; they are
         // reported by registration as invalid.
@@ -732,15 +812,25 @@ mod tests {
     fn save_error_serializes_for_the_ui() {
         let e = SaveError {
             message: None,
-            fields: vec![FieldError {
-                field: "fps",
-                message: "x".into(),
-            }],
+            fields: vec![FieldError::new(
+                "presets",
+                "error.region_invalid",
+                &[("name", "Game")],
+            )],
             recording: false,
         };
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["message"], serde_json::Value::Null);
+        assert_eq!(v["recording"], false);
+        // The key and args let the window show the error in a new language.
         assert_eq!(
-            serde_json::to_string(&e).unwrap(),
-            r#"{"message":null,"fields":[{"field":"fps","message":"x"}],"recording":false}"#
+            v["fields"][0],
+            serde_json::json!({
+                "field": "presets",
+                "key": "error.region_invalid",
+                "args": { "name": "Game" },
+                "message": tr_args("error.region_invalid", &[("name", "Game")]),
+            })
         );
     }
 
@@ -944,5 +1034,159 @@ mod tests {
             css_to_physical(css(f64::NAN, 0.0, 100.0, 100.0), 1.0, 1920, 1080),
             None
         );
+    }
+
+    // ---- localization ----
+
+    fn en_map() -> BTreeMap<String, String> {
+        serde_json::from_str(include_str!("../../../locales/en.json")).unwrap()
+    }
+
+    #[test]
+    fn strings_payload_has_lang_and_every_key() {
+        let v = serde_json::to_value(strings_payload(Lang::Ru)).unwrap();
+        let mut fields: Vec<&String> = v.as_object().unwrap().keys().collect();
+        fields.sort();
+        assert_eq!(fields, ["lang", "strings"]);
+        assert_eq!(v["lang"], "ru");
+        let strings = v["strings"].as_object().unwrap();
+        for key in en_map().keys() {
+            assert!(strings.contains_key(key), "missing {key}");
+        }
+        assert_eq!(strings.len(), en_map().len());
+    }
+
+    #[test]
+    fn settings_error_keys_exist() {
+        let en = en_map();
+        for e in [
+            SettingsError::PreRollOutOfRange,
+            SettingsError::PostRollOutOfRange,
+            SettingsError::FpsOutOfRange,
+            SettingsError::DuplicateHotkeys,
+            SettingsError::EmptyHotkey,
+        ] {
+            assert!(en.contains_key(e.key()), "unknown key {}", e.key());
+            assert_ne!(e.to_string(), e.key());
+        }
+    }
+
+    #[test]
+    fn window_title_keys_exist() {
+        let en = en_map();
+        for (_, key) in WINDOW_TITLES {
+            assert!(en.contains_key(key), "unknown key {key}");
+        }
+    }
+
+    /// Files under `dir` (recursively) with one of `exts`.
+    fn files(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files(&path, exts, out);
+            } else if path
+                .extension()
+                .is_some_and(|e| exts.iter().any(|x| e == *x))
+            {
+                out.push(path);
+            }
+        }
+    }
+
+    const KEY_AREAS: [&str; 7] = [
+        "ui.",
+        "error.",
+        "window.",
+        "settings.",
+        "notice.",
+        "tray.",
+        "dialog.",
+    ];
+
+    /// Every quoted literal of `text` that looks like a locale key: an area
+    /// prefix followed only by `[a-z0-9_.]`. Catches `data-i18n*="…"`,
+    /// `t('…')` and keys kept in tables.
+    fn quoted_keys(text: &str) -> Vec<String> {
+        let mut keys = Vec::new();
+        for line in text.lines() {
+            let mut rest = line;
+            while let Some(i) = rest.find(['\'', '"']) {
+                let q = rest.as_bytes()[i] as char;
+                let after = &rest[i + 1..];
+                let Some(end) = after.find(q) else { break };
+                let lit = &after[..end];
+                let keyish = KEY_AREAS.iter().any(|a| lit.starts_with(a))
+                    && lit
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_.".contains(c));
+                if keyish {
+                    keys.push(lit.to_string());
+                }
+                rest = &after[end + 1..];
+            }
+        }
+        keys
+    }
+
+    /// The literal first argument of every `tr("…")` / `tr_args("…"` call.
+    fn tr_keys(text: &str) -> Vec<String> {
+        let mut keys = Vec::new();
+        for pat in ["tr(\"", "tr_args(\""] {
+            for (i, _) in text.match_indices(pat) {
+                let before = text[..i].chars().next_back();
+                if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                    continue;
+                }
+                let after = &text[i + pat.len()..];
+                keys.push(after[..after.find('"').unwrap()].to_string());
+            }
+        }
+        keys
+    }
+
+    #[test]
+    fn quoted_keys_found() {
+        let html = r#"<b data-i18n="ui.a.b">x</b> t('ui.c', { n }) "settings/core.js" 'error.x_y'"#;
+        assert_eq!(quoted_keys(html), ["ui.a.b", "ui.c", "error.x_y"]);
+        assert_eq!(
+            tr_keys(r#"tr("tray.quit") + tr_args("error.x", &[]) + str("no")"#),
+            ["tray.quit", "error.x"]
+        );
+    }
+
+    /// A key mistyped in the pages or the Rust code would show as the key.
+    #[test]
+    fn every_key_used_exists_in_en_json() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let en = en_map();
+        let mut missing = Vec::new();
+
+        let mut ui = Vec::new();
+        files(&root.join("../ui"), &["html", "js"], &mut ui);
+        assert!(ui.len() >= 5, "UI files not found");
+        let mut rust = Vec::new();
+        files(&root.join("src"), &["rs"], &mut rust);
+        files(&root.join("../../crates/core/src"), &["rs"], &mut rust);
+
+        let mut seen = 0;
+        for (paths, scan) in [
+            (&ui, quoted_keys as fn(&str) -> Vec<String>),
+            (&rust, tr_keys),
+        ] {
+            for path in paths {
+                let text = std::fs::read_to_string(path).unwrap();
+                // Rust tests may look up missing keys on purpose.
+                let code = text.split("#[cfg(test)]").next().unwrap();
+                for key in scan(code) {
+                    seen += 1;
+                    if !en.contains_key(&key) {
+                        missing.push(format!("{}: {key}", path.display()));
+                    }
+                }
+            }
+        }
+        assert!(seen > 100, "only {seen} keys found");
+        assert!(missing.is_empty(), "unknown keys:\n{}", missing.join("\n"));
     }
 }

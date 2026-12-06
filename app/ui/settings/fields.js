@@ -1,19 +1,20 @@
-// Sections «Запись», «Индикация», «Хоткеи» and «Общие»: rendering the
-// working copy into the controls and taking edits back.
+// Sections Recording, Indicators, Hotkeys and General: rendering the
+// working copy into the controls and taking edits back. Field errors are
+// kept as {key, args} so they can be shown again in another language.
 'use strict';
 
 const NUMBERS = [
-  // input id, settings key, field, min, max, message (as the Rust side says)
-  ['pre', 'pre_roll_secs', 'pre_roll', 0, 300, 'Запас «до» должен быть от 0 до 300 секунд'],
-  ['post', 'post_roll_secs', 'post_roll', 0, 300, 'Запас «после» должен быть от 0 до 300 секунд'],
-  ['fps', 'fps', 'fps', 1, 60, 'Частота кадров должна быть от 1 до 60'],
+  // input id, settings key, field, min, max, message key (as the Rust side says)
+  ['pre', 'pre_roll_secs', 'pre_roll', 0, 300, 'error.pre_roll_range'],
+  ['post', 'post_roll_secs', 'post_roll', 0, 300, 'error.post_roll_range'],
+  ['fps', 'fps', 'fps', 1, 60, 'error.fps_range'],
 ];
 
 const CORNER_NAMES = {
-  top_left: 'Слева вверху',
-  top_right: 'Справа вверху',
-  bottom_left: 'Слева внизу',
-  bottom_right: 'Справа внизу',
+  top_left: 'ui.corner.top_left',
+  top_right: 'ui.corner.top_right',
+  bottom_left: 'ui.corner.bottom_left',
+  bottom_right: 'ui.corner.bottom_right',
 };
 
 // ---------- hotkeys ----------
@@ -40,9 +41,9 @@ const Hotkeys = (() => {
       warn.classList.remove('warn');
       let text = '';
       if (app.hotkeyStatus.invalid.some((k) => sameKeys(k, value))) {
-        text = 'Windows не принимает это сочетание — выберите другое';
+        text = t('ui.hk.invalid');
       } else if (app.hotkeyStatus.busy.some((k) => sameKeys(k, value))) {
-        text = 'Занято другой программой — выберите другое сочетание';
+        text = t('ui.hk.busy');
         warn.classList.add('warn');
       }
       if (text) warn.append(icon('warn'), el('span', '', text));
@@ -54,9 +55,9 @@ const Hotkeys = (() => {
   function collect(errors) {
     const values = Object.values(FIELDS).map((k) => draft[k] || '');
     if (values.some((v) => !v.trim())) {
-      errors.hotkeys = 'Сочетание клавиш не может быть пустым';
+      errors.hotkeys = [{ key: 'error.empty_hotkey' }];
     } else if (values.some((v, i) => values.slice(i + 1).some((w) => sameKeys(v, w)))) {
-      errors.hotkeys = 'Сочетания клавиш должны различаться';
+      errors.hotkeys = [{ key: 'error.duplicate_hotkeys' }];
     } else {
       app.settings.hotkeys = { ...draft };
     }
@@ -87,7 +88,7 @@ const Hotkeys = (() => {
     const key = FIELDS[input.id];
     input.addEventListener('focus', () => {
       input.value = '';
-      input.placeholder = 'Нажмите сочетание…';
+      input.placeholder = t('ui.hk.press');
     });
     input.addEventListener('blur', () => {
       input.value = draft[key];
@@ -118,7 +119,14 @@ const Hotkeys = (() => {
     for (const id of Object.keys(FIELDS)) setup($(id));
   }
 
-  return { init, render, renderWarnings, collect, markInvalid };
+  /** Texts in the current language; the drafts stay as they are. */
+  function relabel() {
+    renderWarnings();
+    const focused = document.activeElement;
+    if (focused && FIELDS[focused.id]) focused.placeholder = t('ui.hk.press');
+  }
+
+  return { init, render, relabel, renderWarnings, collect, markInvalid };
 })();
 
 // ---------- all other fields ----------
@@ -133,6 +141,23 @@ const Fields = (() => {
     Hotkeys.render();
     renderIndication();
     for (const r of document.querySelectorAll('input[name="theme"]')) r.checked = r.value === s.theme;
+    renderLanguage();
+    updateMemory();
+  }
+
+  function renderLanguage() {
+    for (const r of document.querySelectorAll('input[name="language"]')) {
+      r.checked = r.value === app.settings.language;
+    }
+  }
+
+  /**
+   * Texts made here, in the current language. The controls keep what they
+   * show, typed but unsaved values included.
+   */
+  function relabel() {
+    renderIndication();
+    Hotkeys.relabel();
     updateMemory();
   }
 
@@ -153,10 +178,10 @@ const Fields = (() => {
       r.disabled = !ind.overlay;
     }
     $('corner-row').classList.toggle('is-off', !ind.overlay);
-    $('corner').title = ind.overlay ? '' : 'Включите плашку, чтобы выбрать угол';
+    $('corner').title = ind.overlay ? '' : t('ui.ind.corner_off');
     $('corner-hint').textContent = ind.overlay
-      ? `${CORNER_NAMES[ind.overlay_corner]}, на мониторе, который записывается`
-      : 'Включите плашку, чтобы выбрать угол';
+      ? t('ui.ind.corner_hint', { corner: t(CORNER_NAMES[ind.overlay_corner]) })
+      : t('ui.ind.corner_off');
   }
 
   /**
@@ -167,7 +192,7 @@ const Fields = (() => {
     const errors = {};
     for (const [id, key, field, min, max, message] of NUMBERS) {
       const v = intValue($(id));
-      if (v === null || v < min || v > max) errors[field] = message;
+      if (v === null || v < min || v > max) errors[field] = [{ key: message }];
       else app.settings[key] = v;
     }
     Hotkeys.collect(errors);
@@ -185,18 +210,18 @@ const Fields = (() => {
       const pre = intValue($('pre'));
       const mem = $('mem');
       if (fps === null || pre === null || fps < 1 || fps > 60 || pre > 300) {
-        mem.textContent = 'Оценка памяти появится, когда числа будут верными';
+        mem.textContent = t('ui.memory.invalid');
         return;
       }
       if (pre === 0) {
-        mem.textContent = 'Запас «до» выключен — буфер не занимает память';
+        mem.textContent = t('ui.memory.off');
         return;
       }
       const seq = ++memorySeq;
       const bytes = await invoke('memory_estimate', { fps, preSecs: pre });
       if (seq !== memorySeq) return;
       const mb = Math.max(1, Math.round(bytes / (1024 * 1024)));
-      mem.textContent = `Запас «до» держится в оперативной памяти: около ${mb} МБ`;
+      mem.textContent = t('ui.memory.estimate', { mb });
     }, 150);
   }
 
@@ -269,6 +294,13 @@ const Fields = (() => {
         Autosave.schedule('ui');
       });
     }
+    // The texts follow once the Rust side has switched (language-changed).
+    for (const r of document.querySelectorAll('input[name="language"]')) {
+      r.addEventListener('change', () => {
+        app.settings.language = r.value;
+        Autosave.schedule('ui');
+      });
+    }
 
     $('open-log').addEventListener('click', () => {
       invoke('open_log_folder')
@@ -277,5 +309,5 @@ const Fields = (() => {
     });
   }
 
-  return { init, render, collect };
+  return { init, render, relabel, collect };
 })();

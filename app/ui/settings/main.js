@@ -1,4 +1,5 @@
-// Settings window: loading, the recording lock, events from the Rust side.
+// Settings window: loading, the recording lock, the language, events from
+// the Rust side.
 'use strict';
 
 const Main = (() => {
@@ -11,9 +12,11 @@ const Main = (() => {
       invoke('get_log_path'),
     ]);
     // An engine edit held for the recording is kept: the working copy stays,
-    // only indication and theme (saved live) are taken from the Rust side.
+    // only indication, theme and language (saved live) are taken from the
+    // Rust side.
     const held = Autosave.held() && app.settings !== null;
-    app.settings = held ? { ...app.settings, indication: s.indication, theme: s.theme } : s;
+    const { indication, theme, language } = s;
+    app.settings = held ? { ...app.settings, indication, theme, language } : s;
     app.saved = clone(s);
     app.hotkeyStatus = status;
     app.monitors = mons;
@@ -27,9 +30,11 @@ const Main = (() => {
     setRecording(rec);
   }
 
-  /** Disables what cannot change during a recording and says why. */
-  function applyLock() {
-    const rec = app.recording;
+  /**
+   * Disables what cannot change during a recording and says why. `rec`
+   * false restores the own titles (before they are translated again).
+   */
+  function applyLock(rec = app.recording) {
     const holders = new Set();
     document.querySelectorAll('.lockable').forEach((e) => {
       e.disabled = rec;
@@ -41,7 +46,7 @@ const Main = (() => {
     for (const h of holders) {
       if (rec) {
         if (!('title0' in h.dataset)) h.dataset.title0 = h.title;
-        h.title = LOCKED_TITLE;
+        h.title = t('ui.locked');
       } else if ('title0' in h.dataset) {
         h.title = h.dataset.title0;
         delete h.dataset.title0;
@@ -68,11 +73,45 @@ const Main = (() => {
   function showError(err) {
     console.error(err);
     $('status').dataset.kind = 'error';
-    $('status-text').textContent = 'Не удалось загрузить настройки';
+    $('status-text').textContent = t('ui.status.load_failed');
     $('status').title = String(err);
   }
 
-  function init() {
+  /** On/Off of the switches; drawn by CSS from these attributes. */
+  function labelSwitches() {
+    for (const s of document.querySelectorAll('.switch-text')) {
+      s.dataset.on = t('ui.switch.on');
+      s.dataset.off = t('ui.switch.off');
+    }
+  }
+
+  /**
+   * Redraws every text in the new language from the current state. Nothing
+   * is reloaded: typed but unsaved values, held edits and an open editor
+   * stay as they are.
+   */
+  function relabel() {
+    if (app.settings === null) return; // still loading; it draws in the new language
+    applyLock(false);
+    applyStatic(document);
+    labelSwitches();
+    Nav.relabel();
+    Fields.relabel();
+    FieldErrors.show(FieldErrors.get());
+    Autosave.render();
+    Presets.render(); // applies the lock again
+    Editor.relabel();
+  }
+
+  async function init() {
+    try {
+      await loadStrings();
+    } catch (e) {
+      console.error('get_strings failed', e); // the English of the page stays
+    }
+    applyStatic(document);
+    labelSwitches();
+    onLanguageChanged(relabel);
     Nav.init();
     Fields.init();
     Presets.init();

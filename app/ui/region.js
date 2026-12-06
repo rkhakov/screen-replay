@@ -1,15 +1,16 @@
 // Region picker overlay: covers exactly one monitor. Reports the selected
 // rectangle in CSS pixels plus devicePixelRatio; the Rust side converts it to
 // physical pixels, clamps it to the monitor and rejects anything below 64×64.
-// The hint and size label follow the app theme (settings/theme.js).
+// The hint and size label follow the app theme (settings/theme.js) and
+// language (i18n.js).
 'use strict';
 
 const { invoke } = window.__TAURI__.core;
 
 const MIN = 64; // physical pixels
-const DEFAULT_HINT = 'Выделите область мышью. Enter — подтвердить, Esc — отмена';
-const SMALL_HINT = `Слишком маленькая область — нужно не меньше ${MIN}×${MIN}`;
-const ERROR_HINT = 'Не удалось передать область — выделите снова или нажмите Esc';
+const DEFAULT_HINT = 'ui.region.hint';
+const SMALL_HINT = 'ui.region.small';
+const ERROR_HINT = 'ui.region.error';
 
 const sel = document.getElementById('sel');
 const dim = document.getElementById('dim');
@@ -19,6 +20,12 @@ const hint = document.getElementById('hint');
 let start = null;    // drag start point, CSS pixels
 let rect = null;     // {x, y, w, h}, CSS pixels, w/h >= 0
 let finished = false;
+let hintKey = DEFAULT_HINT;
+
+function showHint(key) {
+  hintKey = key;
+  hint.textContent = t(key, { min: MIN });
+}
 
 function physical(v) {
   return Math.round(v * window.devicePixelRatio);
@@ -46,7 +53,7 @@ function tooSmall(r) {
 async function finish(r) {
   if (finished) return;
   if (r && tooSmall(r)) {
-    hint.textContent = SMALL_HINT;
+    showHint(SMALL_HINT);
     return;
   }
   finished = true;
@@ -57,12 +64,12 @@ async function finish(r) {
     // Stay usable: the user can select again or cancel with Esc.
     console.error('region_done failed', err);
     finished = false;
-    hint.textContent = ERROR_HINT;
+    showHint(ERROR_HINT);
     return;
   }
   if (!ok) {
     finished = false;
-    hint.textContent = SMALL_HINT;
+    showHint(SMALL_HINT);
   }
 }
 
@@ -70,7 +77,7 @@ window.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || finished) return;
   start = { x: e.clientX, y: e.clientY };
   rect = { x: start.x, y: start.y, w: 0, h: 0 };
-  hint.textContent = DEFAULT_HINT;
+  showHint(DEFAULT_HINT);
   draw();
 });
 
@@ -92,7 +99,7 @@ window.addEventListener('mouseup', (e) => {
   start = null;
   if (rect && tooSmall(rect)) {
     // A click or a tiny drag: start over.
-    if (rect.w > 4 || rect.h > 4) hint.textContent = SMALL_HINT;
+    if (rect.w > 4 || rect.h > 4) showHint(SMALL_HINT);
     rect = null;
     draw();
     return;
@@ -115,9 +122,16 @@ window.addEventListener('contextmenu', (e) => {
   finish(null);
 });
 
-// Theme of the settings window; the overlay works without it.
+// Theme and texts of the settings window; the overlay works without them.
 invoke('get_settings')
   .then((s) => PageTheme.set(s.theme))
   .catch(() => {});
+loadStrings()
+  .then(() => {
+    applyStatic(document);
+    showHint(hintKey);
+  })
+  .catch((e) => console.error('get_strings failed', e));
+onLanguageChanged(() => showHint(hintKey));
 
 draw();

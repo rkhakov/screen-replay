@@ -11,7 +11,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "Backreel — настройки",
+        "title": "Backreel settings",
         "width": 900,
         "height": 640,
         "minWidth": 760,

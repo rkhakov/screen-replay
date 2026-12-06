@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Backreel — настройки</title>
+  <title data-i18n="settings.window_title">Backreel settings</title>
   <link rel="stylesheet" href="styles.css">
   <script src="settings/theme.js"></script>
+  <script src="i18n.js"></script>
 </head>
 <body>
   <!-- Icon sprite: 20×20, drawn with a 1.5 px stroke in the text colour. -->
@@ -42,6 +43,7 @@
     <symbol id="i-contrast" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.25"/><path d="M10 2.75a7.25 7.25 0 0 1 0 14.5V2.75Z" class="solid"/></symbol>
     <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.25"/><path d="M10 2.5V4M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/></symbol>
     <symbol id="i-moon" viewBox="0 0 20 20"><path d="M16.25 12.4A6.75 6.75 0 0 1 7.6 3.75a6.75 6.75 0 1 0 8.65 8.65Z"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.25"/><path d="M2.75 10h14.5M10 2.75c-2 2-3 4.4-3 7.25s1 5.25 3 7.25c2-2 3-4.4 3-7.25s-1-5.25-3-7.25Z"/></symbol>
     <symbol id="i-power" viewBox="0 0 20 20"><path d="M10 2.75v6.5"/><path d="M6.1 5.4a6.25 6.25 0 1 0 7.8 0"/></symbol>
     <symbol id="i-log" viewBox="0 0 20 20"><rect x="3.75" y="2.75" width="12.5" height="14.5" rx="2"/><path d="M7 7h6M7 10h6M7 13h3.5"/></symbol>
     <symbol id="i-edit" viewBox="0 0 20 20"><path d="M12.6 4.4a1.9 1.9 0 0 1 2.7 2.7L7.5 14.9l-3.75 1 1-3.7 7.85-7.8Z"/><path d="m11.25 5.75 2.75 2.75"/></symbol>
@@ -52,36 +54,36 @@
   </svg>
 
   <div class="app">
-    <nav class="sidebar" aria-label="Разделы настроек">
+    <nav class="sidebar" data-i18n-aria="ui.nav.label" aria-label="Settings sections">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
         <span>Backreel</span>
       </div>
       <ul class="nav" id="nav">
-        <li><button type="button" class="nav-item" data-section="presets"><svg class="ic"><use href="#i-presets"/></svg><span>Пресеты</span><span class="nav-dot"></span></button></li>
-        <li><button type="button" class="nav-item" data-section="record"><svg class="ic"><use href="#i-record"/></svg><span>Запись</span><span class="nav-dot"></span></button></li>
-        <li><button type="button" class="nav-item" data-section="indication"><svg class="ic"><use href="#i-pill"/></svg><span>Индикация</span><span class="nav-dot"></span></button></li>
-        <li><button type="button" class="nav-item" data-section="hotkeys"><svg class="ic"><use href="#i-keyboard"/></svg><span>Хоткеи</span><span class="nav-dot"></span></button></li>
-        <li><button type="button" class="nav-item" data-section="general"><svg class="ic"><use href="#i-sliders"/></svg><span>Общие</span><span class="nav-dot"></span></button></li>
+        <li><button type="button" class="nav-item" data-section="presets"><svg class="ic"><use href="#i-presets"/></svg><span data-i18n="ui.section.presets">Presets</span><span class="nav-dot"></span></button></li>
+        <li><button type="button" class="nav-item" data-section="record"><svg class="ic"><use href="#i-record"/></svg><span data-i18n="ui.section.record">Recording</span><span class="nav-dot"></span></button></li>
+        <li><button type="button" class="nav-item" data-section="indication"><svg class="ic"><use href="#i-pill"/></svg><span data-i18n="ui.section.indication">Indicators</span><span class="nav-dot"></span></button></li>
+        <li><button type="button" class="nav-item" data-section="hotkeys"><svg class="ic"><use href="#i-keyboard"/></svg><span data-i18n="ui.section.hotkeys">Hotkeys</span><span class="nav-dot"></span></button></li>
+        <li><button type="button" class="nav-item" data-section="general"><svg class="ic"><use href="#i-sliders"/></svg><span data-i18n="ui.section.general">General</span><span class="nav-dot"></span></button></li>
       </ul>
       <button type="button" id="status" class="save-status" data-kind="idle" aria-live="polite">
         <svg class="ic"><use href="#i-check"/></svg>
-        <span id="status-text">Изменения сохраняются автоматически</span>
+        <span id="status-text">Changes are saved automatically</span>
       </button>
     </nav>
 
     <main class="pane" id="pane">
       <div class="pane-inner">
         <header class="page-head">
-          <h1 id="page-title">Пресеты</h1>
+          <h1 id="page-title"></h1>
           <div class="add-wrap" id="add-wrap">
             <button type="button" id="add-btn" class="btn accent lockable" aria-haspopup="menu" aria-expanded="false">
-              <svg class="ic"><use href="#i-plus"/></svg><span>Добавить</span><svg class="ic chev"><use href="#i-chevron"/></svg>
+              <svg class="ic"><use href="#i-plus"/></svg><span data-i18n="ui.presets.add">Add</span><svg class="ic chev"><use href="#i-chevron"/></svg>
             </button>
             <div id="add-menu" class="menu" role="menu" hidden>
-              <button type="button" role="menuitem" class="menu-item" data-kind="window"><svg class="ic"><use href="#i-window"/></svg><span><b>Окно</b><small>Окно программы, где бы оно ни было</small></span></button>
-              <button type="button" role="menuitem" class="menu-item" data-kind="region"><svg class="ic"><use href="#i-region"/></svg><span><b>Область</b><small>Прямоугольник на мониторе</small></span></button>
-              <button type="button" role="menuitem" class="menu-item" data-kind="monitor"><svg class="ic"><use href="#i-monitor"/></svg><span><b>Монитор</b><small>Весь экран целиком</small></span></button>
+              <button type="button" role="menuitem" class="menu-item" data-kind="window"><svg class="ic"><use href="#i-window"/></svg><span><b data-i18n="ui.kind.window">Window</b><small data-i18n="ui.kind.window_hint">A program window, wherever it is</small></span></button>
+              <button type="button" role="menuitem" class="menu-item" data-kind="region"><svg class="ic"><use href="#i-region"/></svg><span><b data-i18n="ui.kind.region">Region</b><small data-i18n="ui.kind.region_hint">A rectangle on a monitor</small></span></button>
+              <button type="button" role="menuitem" class="menu-item" data-kind="monitor"><svg class="ic"><use href="#i-monitor"/></svg><span><b data-i18n="ui.kind.monitor">Monitor</b><small data-i18n="ui.kind.monitor_hint">The whole screen</small></span></button>
             </div>
           </div>
         </header>
@@ -89,54 +91,54 @@
         <div id="rec-banner" class="infobar" role="status" hidden>
           <span class="rec-dot" aria-hidden="true"></span>
           <div>
-            <b>Идёт запись — изменения недоступны до её окончания</b>
-            <span id="rec-banner-note" class="infobar-note" hidden>Тему и журнал можно менять и сейчас.</span>
+            <b data-i18n="ui.rec_banner">Recording in progress — changes are unavailable until it ends</b>
+            <span id="rec-banner-note" class="infobar-note" data-i18n="ui.rec_banner_note" hidden>You can still change the theme, language and log</span>
           </div>
         </div>
 
-        <!-- Пресеты -->
+        <!-- Presets -->
         <section class="page" data-page="presets">
-          <p class="lead">Пресет — это то, что записывается: окно программы, область экрана или монитор. По хоткею пишется активный пресет.</p>
+          <p class="lead" data-i18n="ui.presets.lead">A preset is what gets recorded: a program window, a screen region or a monitor. The hotkey records the active preset.</p>
           <ul id="presets" class="preset-list"></ul>
           <div class="err block" data-field="presets"></div>
           <div id="presets-empty" class="empty" hidden>
             <svg class="ic big"><use href="#i-presets"/></svg>
-            <h2>Пресетов пока нет</h2>
-            <p>Выберите, что записывать. Пресет можно изменить или удалить в любой момент.</p>
+            <h2 data-i18n="ui.presets.empty_title">No presets yet</h2>
+            <p data-i18n="ui.presets.empty_text">Choose what to record. You can change or delete a preset at any time.</p>
             <div class="empty-actions">
-              <button type="button" class="btn lockable" data-add="window"><svg class="ic"><use href="#i-window"/></svg><span>Окно</span></button>
-              <button type="button" class="btn lockable" data-add="region"><svg class="ic"><use href="#i-region"/></svg><span>Область</span></button>
-              <button type="button" class="btn lockable" data-add="monitor"><svg class="ic"><use href="#i-monitor"/></svg><span>Монитор</span></button>
+              <button type="button" class="btn lockable" data-add="window"><svg class="ic"><use href="#i-window"/></svg><span data-i18n="ui.kind.window">Window</span></button>
+              <button type="button" class="btn lockable" data-add="region"><svg class="ic"><use href="#i-region"/></svg><span data-i18n="ui.kind.region">Region</span></button>
+              <button type="button" class="btn lockable" data-add="monitor"><svg class="ic"><use href="#i-monitor"/></svg><span data-i18n="ui.kind.monitor">Monitor</span></button>
             </div>
           </div>
         </section>
 
-        <!-- Запись -->
+        <!-- Recording -->
         <section class="page" data-page="record" hidden>
-          <h2 class="group-title">Буфер</h2>
+          <h2 class="group-title" data-i18n="ui.record.buffer">Buffer</h2>
           <div class="card">
             <div class="row">
               <svg class="ic row-ic"><use href="#i-before"/></svg>
               <div class="row-text">
-                <label class="row-label" for="pre">Запас до</label>
-                <div class="row-hint">Сколько секунд до нажатия «старт» попадёт в ролик</div>
+                <label class="row-label" for="pre" data-i18n="ui.record.pre">Pre-roll</label>
+                <div class="row-hint" data-i18n="ui.record.pre_hint">How many seconds before you press Start go into the clip</div>
                 <div class="err" data-field="pre_roll"></div>
               </div>
               <div class="row-ctl">
-                <div class="stepper"><button type="button" class="step lockable" data-for="pre" data-delta="-1" aria-label="Меньше"><svg class="ic"><use href="#i-minus"/></svg></button><input id="pre" class="num lockable" inputmode="numeric" autocomplete="off" data-min="0" data-max="300"><button type="button" class="step lockable" data-for="pre" data-delta="1" aria-label="Больше"><svg class="ic"><use href="#i-plus"/></svg></button></div>
-                <span class="unit">с</span>
+                <div class="stepper"><button type="button" class="step lockable" data-for="pre" data-delta="-1" data-i18n-aria="ui.step.less" aria-label="Decrease"><svg class="ic"><use href="#i-minus"/></svg></button><input id="pre" class="num lockable" inputmode="numeric" autocomplete="off" data-min="0" data-max="300"><button type="button" class="step lockable" data-for="pre" data-delta="1" data-i18n-aria="ui.step.more" aria-label="Increase"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+                <span class="unit" data-i18n="ui.unit.sec">s</span>
               </div>
             </div>
             <div class="row">
               <svg class="ic row-ic"><use href="#i-after"/></svg>
               <div class="row-text">
-                <label class="row-label" for="post">Запас после</label>
-                <div class="row-hint">Сколько секунд запись идёт после нажатия «стоп»</div>
+                <label class="row-label" for="post" data-i18n="ui.record.post">Post-roll</label>
+                <div class="row-hint" data-i18n="ui.record.post_hint">How many seconds recording goes on after you press Stop</div>
                 <div class="err" data-field="post_roll"></div>
               </div>
               <div class="row-ctl">
-                <div class="stepper"><button type="button" class="step lockable" data-for="post" data-delta="-1" aria-label="Меньше"><svg class="ic"><use href="#i-minus"/></svg></button><input id="post" class="num lockable" inputmode="numeric" autocomplete="off" data-min="0" data-max="300"><button type="button" class="step lockable" data-for="post" data-delta="1" aria-label="Больше"><svg class="ic"><use href="#i-plus"/></svg></button></div>
-                <span class="unit">с</span>
+                <div class="stepper"><button type="button" class="step lockable" data-for="post" data-delta="-1" data-i18n-aria="ui.step.less" aria-label="Decrease"><svg class="ic"><use href="#i-minus"/></svg></button><input id="post" class="num lockable" inputmode="numeric" autocomplete="off" data-min="0" data-max="300"><button type="button" class="step lockable" data-for="post" data-delta="1" data-i18n-aria="ui.step.more" aria-label="Increase"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+                <span class="unit" data-i18n="ui.unit.sec">s</span>
               </div>
             </div>
             <div class="row row-note">
@@ -145,126 +147,126 @@
             </div>
           </div>
 
-          <h2 class="group-title">Видео</h2>
+          <h2 class="group-title" data-i18n="ui.record.video">Video</h2>
           <div class="card">
             <div class="row">
               <svg class="ic row-ic"><use href="#i-film"/></svg>
               <div class="row-text">
-                <label class="row-label" for="fps">Кадров в секунду</label>
-                <div class="row-hint">От 1 до 60. Больше — плавнее, но больше памяти и места</div>
+                <label class="row-label" for="fps" data-i18n="ui.record.fps">Frames per second</label>
+                <div class="row-hint" data-i18n="ui.record.fps_hint">Between 1 and 60. Higher is smoother but takes more memory and disk space</div>
                 <div class="err" data-field="fps"></div>
               </div>
               <div class="row-ctl">
-                <div class="stepper"><button type="button" class="step lockable" data-for="fps" data-delta="-1" aria-label="Меньше"><svg class="ic"><use href="#i-minus"/></svg></button><input id="fps" class="num lockable" inputmode="numeric" autocomplete="off" data-min="1" data-max="60"><button type="button" class="step lockable" data-for="fps" data-delta="1" aria-label="Больше"><svg class="ic"><use href="#i-plus"/></svg></button></div>
-                <span class="unit">к/с</span>
+                <div class="stepper"><button type="button" class="step lockable" data-for="fps" data-delta="-1" data-i18n-aria="ui.step.less" aria-label="Decrease"><svg class="ic"><use href="#i-minus"/></svg></button><input id="fps" class="num lockable" inputmode="numeric" autocomplete="off" data-min="1" data-max="60"><button type="button" class="step lockable" data-for="fps" data-delta="1" data-i18n-aria="ui.step.more" aria-label="Increase"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+                <span class="unit" data-i18n="ui.unit.fps">fps</span>
               </div>
             </div>
             <div class="row">
               <svg class="ic row-ic"><use href="#i-cursor"/></svg>
               <div class="row-text">
-                <label class="row-label" for="cursor">Курсор</label>
-                <div class="row-hint">Показывать указатель мыши в ролике</div>
+                <label class="row-label" for="cursor" data-i18n="ui.record.cursor">Cursor</label>
+                <div class="row-hint" data-i18n="ui.record.cursor_hint">Show the mouse pointer in the clip</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="cursor" class="lockable"><span class="track"></span><span class="switch-text"></span></label></div>
             </div>
             <div class="row">
               <svg class="ic row-ic"><use href="#i-folder"/></svg>
               <div class="row-text">
-                <span class="row-label">Папка для роликов</span>
+                <span class="row-label" data-i18n="ui.record.folder">Recordings folder</span>
                 <div class="row-hint path" id="dir"></div>
               </div>
-              <div class="row-ctl"><button type="button" id="pick-dir" class="btn lockable">Выбрать…</button></div>
+              <div class="row-ctl"><button type="button" id="pick-dir" class="btn lockable" data-i18n="ui.record.browse">Browse…</button></div>
             </div>
           </div>
         </section>
 
-        <!-- Индикация -->
+        <!-- Indicators -->
         <section class="page" data-page="indication" hidden>
-          <h2 class="group-title">На экране</h2>
+          <h2 class="group-title" data-i18n="ui.ind.on_screen">On screen</h2>
           <div class="card">
             <div class="row">
               <svg class="ic row-ic"><use href="#i-pill"/></svg>
               <div class="row-text">
-                <label class="row-label" for="overlay">Плашка «REC»</label>
-                <div class="row-hint">Метка в углу монитора, пока идёт запись. В видео не попадает</div>
+                <label class="row-label" for="overlay" data-i18n="ui.ind.overlay">REC indicator</label>
+                <div class="row-hint" data-i18n="ui.ind.overlay_hint">A badge in the corner of the monitor while recording. It isn't captured in the video</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="overlay"><span class="track"></span><span class="switch-text"></span></label></div>
             </div>
             <div class="row" id="corner-row">
               <svg class="ic row-ic"><use href="#i-corner"/></svg>
               <div class="row-text">
-                <span class="row-label" id="corner-label">Угол</span>
+                <span class="row-label" id="corner-label" data-i18n="ui.ind.corner">Corner</span>
                 <div class="row-hint" id="corner-hint"></div>
               </div>
               <div class="row-ctl">
                 <div class="segmented icons" role="radiogroup" aria-labelledby="corner-label" id="corner">
-                  <label class="seg" title="Слева вверху"><input type="radio" name="corner" value="top_left" aria-label="Слева вверху"><svg class="ic"><use href="#i-c-tl"/></svg></label>
-                  <label class="seg" title="Справа вверху"><input type="radio" name="corner" value="top_right" aria-label="Справа вверху"><svg class="ic"><use href="#i-c-tr"/></svg></label>
-                  <label class="seg" title="Слева внизу"><input type="radio" name="corner" value="bottom_left" aria-label="Слева внизу"><svg class="ic"><use href="#i-c-bl"/></svg></label>
-                  <label class="seg" title="Справа внизу"><input type="radio" name="corner" value="bottom_right" aria-label="Справа внизу"><svg class="ic"><use href="#i-c-br"/></svg></label>
+                  <label class="seg" data-i18n-title="ui.corner.top_left" title="Top left"><input type="radio" name="corner" value="top_left" data-i18n-aria="ui.corner.top_left" aria-label="Top left"><svg class="ic"><use href="#i-c-tl"/></svg></label>
+                  <label class="seg" data-i18n-title="ui.corner.top_right" title="Top right"><input type="radio" name="corner" value="top_right" data-i18n-aria="ui.corner.top_right" aria-label="Top right"><svg class="ic"><use href="#i-c-tr"/></svg></label>
+                  <label class="seg" data-i18n-title="ui.corner.bottom_left" title="Bottom left"><input type="radio" name="corner" value="bottom_left" data-i18n-aria="ui.corner.bottom_left" aria-label="Bottom left"><svg class="ic"><use href="#i-c-bl"/></svg></label>
+                  <label class="seg" data-i18n-title="ui.corner.bottom_right" title="Bottom right"><input type="radio" name="corner" value="bottom_right" data-i18n-aria="ui.corner.bottom_right" aria-label="Bottom right"><svg class="ic"><use href="#i-c-br"/></svg></label>
                 </div>
               </div>
             </div>
           </div>
 
-          <h2 class="group-title">Уведомления Windows</h2>
+          <h2 class="group-title" data-i18n="ui.ind.notifications">Windows notifications</h2>
           <div class="card">
             <div class="row">
               <svg class="ic row-ic"><use href="#i-rec-start"/></svg>
               <div class="row-text">
-                <label class="row-label" for="notify-start">Запись началась</label>
-                <div class="row-hint">Сообщить, что нажат «старт» и запись идёт</div>
+                <label class="row-label" for="notify-start" data-i18n="ui.ind.notify_start">Recording started</label>
+                <div class="row-hint" data-i18n="ui.ind.notify_start_hint">Let me know that Start was pressed and recording is on</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="notify-start"><span class="track"></span><span class="switch-text"></span></label></div>
             </div>
             <div class="row">
               <svg class="ic row-ic"><use href="#i-rec-stop"/></svg>
               <div class="row-text">
-                <label class="row-label" for="notify-stop">Запись останавливается</label>
-                <div class="row-hint">Сообщить, сколько секунд ещё допишется после «стоп»</div>
+                <label class="row-label" for="notify-stop" data-i18n="ui.ind.notify_stop">Recording stopping</label>
+                <div class="row-hint" data-i18n="ui.ind.notify_stop_hint">Let me know how many more seconds are recorded after Stop</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="notify-stop"><span class="track"></span><span class="switch-text"></span></label></div>
             </div>
             <div class="row row-note">
               <svg class="ic row-ic"><use href="#i-info"/></svg>
-              <div class="row-hint">Для записи монитора или области эти уведомления не показываются, пока включена плашка — иначе они попадут в ролик</div>
+              <div class="row-hint" data-i18n="ui.ind.notify_note">For a monitor or region these notifications aren't shown while the REC indicator is on — they would end up in the clip</div>
             </div>
             <div class="row">
               <svg class="ic row-ic"><use href="#i-file-check"/></svg>
               <div class="row-text">
-                <label class="row-label" for="notify-saved">Ролик сохранён</label>
-                <div class="row-hint">Щелчок по уведомлению покажет файл в Проводнике</div>
+                <label class="row-label" for="notify-saved" data-i18n="ui.ind.notify_saved">Clip saved</label>
+                <div class="row-hint" data-i18n="ui.ind.notify_saved_hint">Click the notification to show the file in File Explorer</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="notify-saved"><span class="track"></span><span class="switch-text"></span></label></div>
             </div>
             <div class="row row-note">
               <svg class="ic row-ic"><use href="#i-info"/></svg>
-              <div class="row-hint">Об ошибках записи уведомление приходит всегда</div>
+              <div class="row-hint" data-i18n="ui.ind.errors_note">Recording errors are always notified</div>
             </div>
           </div>
 
-          <h2 class="group-title">Звук</h2>
+          <h2 class="group-title" data-i18n="ui.ind.sound">Sound</h2>
           <div class="card">
             <div class="row">
               <svg class="ic row-ic"><use href="#i-sound"/></svg>
               <div class="row-text">
-                <label class="row-label" for="sounds">Звуковой сигнал</label>
-                <div class="row-hint">Короткий звук при старте и остановке записи</div>
+                <label class="row-label" for="sounds" data-i18n="ui.ind.sounds">Sound cue</label>
+                <div class="row-hint" data-i18n="ui.ind.sounds_hint">A short sound when recording starts and stops</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="sounds"><span class="track"></span><span class="switch-text"></span></label></div>
             </div>
           </div>
         </section>
 
-        <!-- Хоткеи -->
+        <!-- Hotkeys -->
         <section class="page" data-page="hotkeys" hidden>
-          <p class="lead">Щёлкните поле и нажмите сочетание с Ctrl, Alt, Shift или Win. Esc — отмена.</p>
+          <p class="lead" data-i18n="ui.hk.lead">Click a field and press a hotkey with Ctrl, Alt, Shift or Win. Esc cancels.</p>
           <div class="card">
             <div class="row">
               <svg class="ic row-ic"><use href="#i-rec-start"/></svg>
               <div class="row-text">
-                <label class="row-label" for="hk-start">Начать запись</label>
-                <div class="row-hint">В ролик попадёт и запас «до»</div>
+                <label class="row-label" for="hk-start" data-i18n="ui.hk.start">Start recording</label>
+                <div class="row-hint" data-i18n="ui.hk.start_hint">The pre-roll goes into the clip too</div>
                 <div class="hk-warn" data-for="hk-start"></div>
               </div>
               <div class="row-ctl"><input id="hk-start" class="hotkey lockable" readonly></div>
@@ -272,8 +274,8 @@
             <div class="row">
               <svg class="ic row-ic"><use href="#i-rec-stop"/></svg>
               <div class="row-text">
-                <label class="row-label" for="hk-stop">Остановить запись</label>
-                <div class="row-hint">После него допишется запас «после»</div>
+                <label class="row-label" for="hk-stop" data-i18n="ui.hk.stop">Stop recording</label>
+                <div class="row-hint" data-i18n="ui.hk.stop_hint">The post-roll is recorded after it</div>
                 <div class="hk-warn" data-for="hk-stop"></div>
               </div>
               <div class="row-ctl"><input id="hk-stop" class="hotkey lockable" readonly></div>
@@ -281,8 +283,8 @@
             <div class="row">
               <svg class="ic row-ic"><use href="#i-presets"/></svg>
               <div class="row-text">
-                <label class="row-label" for="hk-next">Следующий пресет</label>
-                <div class="row-hint">Делает активным следующий пресет по кругу</div>
+                <label class="row-label" for="hk-next" data-i18n="ui.hk.next">Next preset</label>
+                <div class="row-hint" data-i18n="ui.hk.next_hint">Makes the next preset active, in a loop</div>
                 <div class="hk-warn" data-for="hk-next"></div>
               </div>
               <div class="row-ctl"><input id="hk-next" class="hotkey lockable" readonly></div>
@@ -291,39 +293,54 @@
           <div class="err block" data-field="hotkeys"></div>
         </section>
 
-        <!-- Общие -->
+        <!-- General -->
         <section class="page" data-page="general" hidden>
           <div class="card">
             <div class="row">
               <svg class="ic row-ic"><use href="#i-contrast"/></svg>
               <div class="row-text">
-                <span class="row-label" id="theme-label">Тема</span>
-                <div class="row-hint">«Системная» — как в Windows</div>
+                <span class="row-label" id="theme-label" data-i18n="ui.general.theme">Theme</span>
+                <div class="row-hint" data-i18n="ui.general.theme_hint">System follows Windows</div>
               </div>
               <div class="row-ctl">
                 <div class="segmented" role="radiogroup" aria-labelledby="theme-label" id="theme">
-                  <label class="seg"><input type="radio" name="theme" value="system"><svg class="ic"><use href="#i-contrast"/></svg><span>Системная</span></label>
-                  <label class="seg"><input type="radio" name="theme" value="light"><svg class="ic"><use href="#i-sun"/></svg><span>Светлая</span></label>
-                  <label class="seg"><input type="radio" name="theme" value="dark"><svg class="ic"><use href="#i-moon"/></svg><span>Тёмная</span></label>
+                  <label class="seg"><input type="radio" name="theme" value="system"><svg class="ic"><use href="#i-contrast"/></svg><span data-i18n="ui.theme.system">System</span></label>
+                  <label class="seg"><input type="radio" name="theme" value="light"><svg class="ic"><use href="#i-sun"/></svg><span data-i18n="ui.theme.light">Light</span></label>
+                  <label class="seg"><input type="radio" name="theme" value="dark"><svg class="ic"><use href="#i-moon"/></svg><span data-i18n="ui.theme.dark">Dark</span></label>
+                </div>
+              </div>
+            </div>
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-globe"/></svg>
+              <div class="row-text">
+                <span class="row-label" id="language-label" data-i18n="ui.general.language">Language</span>
+                <div class="row-hint" data-i18n="ui.general.language_hint">System follows Windows</div>
+              </div>
+              <div class="row-ctl">
+                <!-- Language names are always in their own language. -->
+                <div class="segmented" role="radiogroup" aria-labelledby="language-label" id="language">
+                  <label class="seg"><input type="radio" name="language" value="system"><span data-i18n="ui.language.system">System</span></label>
+                  <label class="seg"><input type="radio" name="language" value="en"><span lang="en">English</span></label>
+                  <label class="seg"><input type="radio" name="language" value="ru"><span lang="ru">Русский</span></label>
                 </div>
               </div>
             </div>
             <div class="row">
               <svg class="ic row-ic"><use href="#i-power"/></svg>
               <div class="row-text">
-                <label class="row-label" for="autostart">Автозапуск</label>
-                <div class="row-hint">Запускать Backreel вместе с Windows</div>
+                <label class="row-label" for="autostart" data-i18n="ui.general.autostart">Start with Windows</label>
+                <div class="row-hint" data-i18n="ui.general.autostart_hint">Start Backreel when Windows starts</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="autostart" class="lockable"><span class="track"></span><span class="switch-text"></span></label></div>
             </div>
             <div class="row">
               <svg class="ic row-ic"><use href="#i-log"/></svg>
               <div class="row-text">
-                <span class="row-label">Журнал</span>
+                <span class="row-label" data-i18n="ui.general.log">Log</span>
                 <div class="row-hint path" id="log-path"></div>
                 <div class="err" id="log-err"></div>
               </div>
-              <div class="row-ctl"><button type="button" id="open-log" class="btn">Открыть папку</button></div>
+              <div class="row-ctl"><button type="button" id="open-log" class="btn" data-i18n="ui.general.open_folder">Open folder</button></div>
             </div>
           </div>
         </section>
@@ -338,25 +355,25 @@
 
         <div id="ed-windows" class="ed-part" hidden>
           <div class="field-head">
-            <span class="field-label">Открытые окна</span>
-            <button type="button" id="ed-refresh" class="btn subtle small"><svg class="ic"><use href="#i-refresh"/></svg><span>Обновить</span></button>
+            <span class="field-label" data-i18n="ui.ed.windows">Open windows</span>
+            <button type="button" id="ed-refresh" class="btn subtle small"><svg class="ic"><use href="#i-refresh"/></svg><span data-i18n="ui.ed.refresh">Refresh</span></button>
           </div>
-          <ul id="ed-window-list" class="window-grid" role="listbox" aria-label="Открытые окна"></ul>
+          <ul id="ed-window-list" class="window-grid" role="listbox" data-i18n-aria="ui.ed.windows" aria-label="Open windows"></ul>
         </div>
 
         <div class="field">
-          <label class="field-label" for="ed-name">Название пресета</label>
+          <label class="field-label" for="ed-name" data-i18n="ui.ed.name">Preset name</label>
           <input id="ed-name" class="text-input" autocomplete="off">
         </div>
 
         <div id="ed-window-fields" class="ed-part" hidden>
           <div class="field-pair">
             <div class="field">
-              <label class="field-label" for="ed-exe">Программа</label>
+              <label class="field-label" for="ed-exe" data-i18n="ui.ed.program">Program</label>
               <input id="ed-exe" class="text-input" readonly>
             </div>
             <div class="field">
-              <label class="field-label" for="ed-title-part">Часть заголовка</label>
+              <label class="field-label" for="ed-title-part" data-i18n="ui.ed.title_part">Title contains</label>
               <input id="ed-title-part" class="text-input" autocomplete="off">
             </div>
           </div>
@@ -364,24 +381,24 @@
         </div>
 
         <div id="ed-monitor-fields" class="ed-part field" hidden>
-          <label class="field-label" for="ed-monitor">Монитор</label>
+          <label class="field-label" for="ed-monitor" data-i18n="ui.ed.monitor">Monitor</label>
           <div class="select-wrap"><select id="ed-monitor" class="text-input"></select><svg class="ic"><use href="#i-chevron"/></svg></div>
         </div>
 
         <div id="ed-region-fields" class="ed-part field" hidden>
-          <span class="field-label">Область</span>
+          <span class="field-label" data-i18n="ui.ed.region">Region</span>
           <div class="region-box">
             <svg class="ic"><use href="#i-crop"/></svg>
             <span id="ed-rect"></span>
-            <button type="button" id="ed-pick-region" class="btn">Выделить область…</button>
+            <button type="button" id="ed-pick-region" class="btn" data-i18n="ui.ed.pick_region">Select region…</button>
           </div>
         </div>
 
         <div id="ed-error" class="err block"></div>
       </div>
       <div class="dialog-foot">
-        <button type="submit" id="ed-ok" class="btn accent">Сохранить</button>
-        <button type="button" id="ed-cancel" class="btn">Отмена</button>
+        <button type="submit" id="ed-ok" class="btn accent" data-i18n="ui.ed.save">Save</button>
+        <button type="button" id="ed-cancel" class="btn" data-i18n="ui.cancel">Cancel</button>
       </div>
     </form>
   </dialog>
@@ -389,12 +406,12 @@
   <dialog id="confirm" class="dialog narrow">
     <form id="confirm-form" method="dialog">
       <div class="dialog-body">
-        <h2 class="dialog-title">Удалить пресет?</h2>
+        <h2 class="dialog-title" data-i18n="ui.confirm.title">Delete preset?</h2>
         <p id="confirm-text" class="dialog-text"></p>
       </div>
       <div class="dialog-foot">
-        <button type="submit" value="yes" class="btn danger">Удалить</button>
-        <button type="submit" value="no" class="btn" autofocus>Отмена</button>
+        <button type="submit" value="yes" class="btn danger" data-i18n="ui.confirm.delete">Delete</button>
+        <button type="submit" value="no" class="btn" autofocus data-i18n="ui.cancel">Cancel</button>
       </div>
     </form>
   </dialog>

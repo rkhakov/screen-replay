@@ -55,6 +55,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
+            commands::get_strings,
             commands::get_hotkey_status,
             commands::get_state,
             commands::save_settings,
@@ -184,6 +185,8 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     for conf in &app.config().app.windows {
         tauri::WebviewWindowBuilder::from_config(app, conf)?.build()?;
     }
+    // The config holds the English title; this one follows the language.
+    commands::set_window_titles(app);
 
     tray::create(app)?;
     apply_autostart(app, settings.autostart);

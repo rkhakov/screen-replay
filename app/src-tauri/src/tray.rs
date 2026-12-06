@@ -256,6 +256,24 @@ mod tests {
         assert_eq!(header(&s, RecState::NoTarget), tr("tray.no_target"));
     }
 
+    /// A mistyped header key would show as the key itself.
+    #[test]
+    fn header_keys_resolve() {
+        let tail = RecState::Tail {
+            until: Duration::from_secs(5),
+        };
+        for (pre, st) in [
+            (60, RecState::NoTarget),
+            (60, RecState::Ready),
+            (0, RecState::Ready),
+            (60, RecState::Recording),
+            (60, tail),
+        ] {
+            let h = model(&settings(pre), st).header;
+            assert!(!h.is_empty() && !h.starts_with("tray."), "{st:?}: {h}");
+        }
+    }
+
     #[test]
     fn presets_checked_and_locked_while_recording() {
         let s = settings(60);

@@ -1,15 +1,16 @@
 <!DOCTYPE html>
-<html lang="ru" class="region">
+<html lang="en" class="region">
 <head>
   <meta charset="utf-8">
-  <title>Выбор области</title>
+  <title data-i18n="window.region_picker">Select region</title>
   <link rel="stylesheet" href="styles.css">
   <script src="settings/theme.js"></script>
+  <script src="i18n.js"></script>
 </head>
 <body class="region">
   <div id="dim" class="dim"></div>
   <div id="sel" class="sel" hidden><span id="size" class="size"></span></div>
-  <div id="hint" class="hint">Выделите область мышью. Enter — подтвердить, Esc — отмена</div>
+  <div id="hint" class="hint" data-i18n="ui.region.hint">Drag to select a region. Enter to confirm, Esc to cancel</div>
   <script src="region.js"></script>
 </body>
 </html>

@@ -2,21 +2,23 @@
 // {kind: "recording" | "finishing" | "saved" | "preview" | "hidden", ms?}
 // and shows or hides the window; this page only draws it. `ms` is the time
 // recorded so far ("recording") or left ("finishing"); the clock goes on
-// from it. After 2 s of «Сохранено» or the preview it asks Rust to hide.
-// "hidden" stops the clock and clears the pill.
+// from it. After 2 s of "saved" or the preview it asks Rust to hide.
+// "hidden" stops the clock and clears the pill. Texts come from i18n.js; a
+// shown pill redraws in a new language.
 'use strict';
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
-const TRANSIENT_MS = 2000; // «Сохранено» and the preview
+const TRANSIENT_MS = 2000; // "saved" and the preview
 const TICK_MS = 250;
 
 const pill = document.getElementById('pill');
 const text = document.getElementById('text');
 
 let tick = null;      // interval of the running clock
-let hideTimer = null; // pending hide after «Сохранено»
+let hideTimer = null; // pending hide after "saved"
+let redraw = null;    // draws the current text again (language change)
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -25,6 +27,7 @@ function stopTimers() {
   clearTimeout(hideTimer);
   tick = null;
   hideTimer = null;
+  redraw = null;
 }
 
 // Redraws every TICK_MS with the milliseconds elapsed since the event.
@@ -33,6 +36,7 @@ function run(draw) {
   const frame = () => draw(performance.now() - t0);
   frame();
   tick = setInterval(frame, TICK_MS);
+  redraw = frame;
 }
 
 function show({ kind, ms }) {
@@ -53,10 +57,12 @@ function show({ kind, ms }) {
   } else if (kind === 'finishing') {
     run((dt) => {
       const left = Math.max(0, Math.ceil((base - dt) / 1000));
-      text.textContent = `Дописываю… ${Math.floor(left / 60)}:${pad(left % 60)}`;
+      text.textContent = t('ui.pill.finishing', { time: `${Math.floor(left / 60)}:${pad(left % 60)}` });
     });
   } else {
-    text.textContent = kind === 'preview' ? 'Здесь будет плашка' : 'Сохранено';
+    const key = kind === 'preview' ? 'ui.pill.preview' : 'ui.pill.saved';
+    redraw = () => { text.textContent = t(key); };
+    redraw();
     hideTimer = setTimeout(() => {
       hideTimer = null;
       invoke('indicator_hide').catch(() => {});
@@ -65,3 +71,12 @@ function show({ kind, ms }) {
 }
 
 listen('indicator://show', (e) => show(e.payload));
+loadStrings()
+  .then(() => {
+    applyStatic(document);
+    if (redraw) redraw();
+  })
+  .catch((e) => console.error('get_strings failed', e));
+onLanguageChanged(() => {
+  if (redraw) redraw();
+});

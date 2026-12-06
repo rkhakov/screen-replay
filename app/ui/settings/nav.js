@@ -5,11 +5,11 @@
 const Nav = (() => {
   // locked: the section changes engine settings, refused while recording.
   const SECTIONS = {
-    presets: { title: 'Пресеты', locked: true },
-    record: { title: 'Запись', locked: true },
-    indication: { title: 'Индикация', locked: false },
-    hotkeys: { title: 'Хоткеи', locked: true },
-    general: { title: 'Общие', locked: true },
+    presets: { title: 'ui.section.presets', locked: true },
+    record: { title: 'ui.section.record', locked: true },
+    indication: { title: 'ui.section.indication', locked: false },
+    hotkeys: { title: 'ui.section.hotkeys', locked: true },
+    general: { title: 'ui.section.general', locked: true },
   };
   const FIELD_SECTION = {
     pre_roll: 'record',
@@ -32,10 +32,15 @@ const Nav = (() => {
       else b.removeAttribute('aria-current');
     }
     document.querySelectorAll('.page').forEach((p) => { p.hidden = p.dataset.page !== id; });
-    $('page-title').textContent = SECTIONS[id].title;
+    relabel();
     $('add-wrap').hidden = id !== 'presets';
     $('pane').scrollTop = 0;
     refreshBanner();
+  }
+
+  /** The page title in the current language. */
+  function relabel() {
+    $('page-title').textContent = t(SECTIONS[current].title);
   }
 
   function refreshBanner() {
@@ -80,5 +85,5 @@ const Nav = (() => {
     show(current);
   }
 
-  return { init, show, refreshBanner, refreshMarks, showFirstError };
+  return { init, show, relabel, refreshBanner, refreshMarks, showFirstError };
 })();
