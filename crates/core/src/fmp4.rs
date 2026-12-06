@@ -3,7 +3,10 @@
 //! Layout: `ftyp` + `moov` (init segment with empty sample tables and `mvex`),
 //! then one `moof` + `mdat` pair per GOP. Each fragment is self-contained and
 //! flushed to the output as soon as the next GOP starts, so a file cut short by
-//! a crash still plays up to the last complete fragment.
+//! a crash still plays up to the last complete fragment. [`Fmp4Writer::finish`]
+//! appends an `mfra` index (fragment start times and offsets): without it Media
+//! Foundation (Movies & TV, Media Player) reports no duration. A crashed file
+//! has no index and still plays, just without a known length.
 use std::io::{self, Write};
 use std::time::Duration;
 
@@ -30,6 +33,10 @@ pub struct Fmp4Writer<W: Write> {
     base_pts: Option<Duration>,
     gop: Vec<EncodedSample>,
     sequence: u32,
+    /// Bytes written to `out` so far.
+    written: u64,
+    /// (start time in media ticks, `moof` offset) per written fragment, for `mfra`.
+    index: Vec<(u64, u64)>,
 }
 
 impl<W: Write> Fmp4Writer<W> {
@@ -41,8 +48,8 @@ impl<W: Write> Fmp4Writer<W> {
                 "fmp4: SPS must be at least 4 bytes, PPS non-empty, timescale > 0",
             ));
         }
-        out.write_all(&ftyp())?;
-        out.write_all(&moov(cfg, timescale)?)?;
+        let init = [ftyp(), moov(cfg, timescale)?].concat();
+        out.write_all(&init)?;
         out.flush()?;
         Ok(Self {
             out,
@@ -50,6 +57,8 @@ impl<W: Write> Fmp4Writer<W> {
             base_pts: None,
             gop: Vec::new(),
             sequence: 0,
+            written: init.len() as u64,
+            index: Vec::new(),
         })
     }
 
@@ -75,10 +84,14 @@ impl<W: Write> Fmp4Writer<W> {
         &self.out
     }
 
-    /// Writes the buffered GOP (its last sample uses its own `duration`) and returns the writer.
+    /// Writes the buffered GOP (its last sample uses its own `duration`), then
+    /// the `mfra` index if any fragment was written, and returns the writer.
     pub fn finish(mut self) -> io::Result<W> {
         if !self.gop.is_empty() {
             self.write_fragment(None)?;
+        }
+        if !self.index.is_empty() {
+            self.out.write_all(&mfra(&self.index))?;
         }
         self.out.flush()?;
         Ok(self.out)
@@ -121,7 +134,10 @@ impl<W: Write> Fmp4Writer<W> {
         for s in &gop {
             self.out.write_all(&s.data)?;
         }
-        self.out.flush()
+        self.out.flush()?;
+        self.index.push((starts[0], self.written));
+        self.written += (moof.len() + 8 + payload_len) as u64;
+        Ok(())
     }
 }
 
@@ -302,6 +318,23 @@ fn moof(sequence: u32, base_decode_time: u64, entries: &[(u32, u32, u32)]) -> Ve
     let moof = container(b"moof", &[mfhd, traf]);
     debug_assert_eq!(moof.len(), moof_size);
     moof
+}
+
+/// `mfra` with one `tfra` (version 1: 64-bit time and offset; every fragment
+/// starts with a sync sample, so traf/trun/sample numbers are 1) and `mfro`.
+/// `index`: (start time in media ticks, `moof` offset) per fragment.
+fn mfra(index: &[(u64, u64)]) -> Vec<u8> {
+    let mut tfra = Buf::default();
+    tfra.u32(TRACK_ID).u32(0).u32(index.len() as u32); // track, 1-byte number fields, count
+    for &(time, offset) in index {
+        tfra.bytes(&time.to_be_bytes()).bytes(&offset.to_be_bytes());
+        tfra.u8(1).u8(1).u8(1); // traf, trun, sample number
+    }
+    let tfra = full_box(b"tfra", 1, 0, &tfra.0);
+    let mfro_size = 16;
+    let mfra_size = (8 + tfra.len() + mfro_size) as u32;
+    let mfro = full_box(b"mfro", 0, 0, &mfra_size.to_be_bytes());
+    container(b"mfra", &[tfra, mfro])
 }
 
 // ---------- inspection ----------
@@ -593,7 +626,10 @@ mod tests {
         let types: Vec<[u8; 4]> = walk(&bytes).iter().map(|(t, _)| *t).collect();
         assert_eq!(
             types,
-            vec![*b"ftyp", *b"moov", *b"moof", *b"mdat", *b"moof", *b"mdat", *b"moof", *b"mdat"]
+            vec![
+                *b"ftyp", *b"moov", *b"moof", *b"mdat", *b"moof", *b"mdat", *b"moof", *b"mdat",
+                *b"mfra"
+            ]
         );
         let s = summarize(&bytes).unwrap();
         assert_eq!(s.fragments, 3);
@@ -699,11 +735,12 @@ mod tests {
         let bytes = three_gops(Duration::ZERO);
         let top = walk(&bytes);
         let end_of_two: usize = top[..6].iter().map(|(_, p)| p.len() + 8).sum();
+        let end_of_three: usize = top[..8].iter().map(|(_, p)| p.len() + 8).sum();
         for cut in [
             end_of_two,
             end_of_two + 5,
             end_of_two + 200,
-            bytes.len() - 1,
+            end_of_three - 1,
         ] {
             let s = summarize(&bytes[..cut]).unwrap();
             assert_eq!(s.fragments, 2, "cut at {cut}");
@@ -711,5 +748,47 @@ mod tests {
             assert_eq!(s.total_duration, Duration::from_secs(2));
         }
         assert_eq!(summarize(&bytes[..10]), None);
+    }
+
+    #[test]
+    fn finish_appends_mfra_index() {
+        // Media Foundation reports no duration for a fragmented file without
+        // an index; `mfra` (appended last, so fragments stay self-contained)
+        // gives it the fragment start times and offsets.
+        let bytes = three_gops(Duration::ZERO);
+        let top = walk(&bytes);
+        let (ty, mfra) = top.last().unwrap();
+        assert_eq!(ty, b"mfra");
+
+        let mut moofs = Vec::new(); // (absolute offset, tfdt)
+        let mut pos = 0u64;
+        for (t, p) in &top {
+            if t == b"moof" {
+                moofs.push((pos, tfdt_of(child(p, b"traf"))));
+            }
+            pos += p.len() as u64 + 8;
+        }
+        assert_eq!(moofs.len(), 3);
+
+        let tfra = child(mfra, b"tfra");
+        assert_eq!(tfra[0], 1, "tfra version 1");
+        assert_eq!(&tfra[4..8], &TRACK_ID.to_be_bytes());
+        assert_eq!(&tfra[8..12], &[0, 0, 0, 0]); // 1-byte traf/trun/sample numbers
+        assert_eq!(u32::from_be_bytes(tfra[12..16].try_into().unwrap()), 3);
+        for (i, &(offset, time)) in moofs.iter().enumerate() {
+            let e = &tfra[16 + i * 19..16 + (i + 1) * 19];
+            assert_eq!(u64::from_be_bytes(e[0..8].try_into().unwrap()), time);
+            assert_eq!(u64::from_be_bytes(e[8..16].try_into().unwrap()), offset);
+            assert_eq!(&e[16..19], &[1, 1, 1]);
+        }
+        assert_eq!(tfra.len(), 16 + 3 * 19);
+        // mfro (last 16 bytes of the file) holds the size of the whole mfra.
+        let mfro = child(mfra, b"mfro");
+        assert_eq!(
+            u32::from_be_bytes(mfro[4..8].try_into().unwrap()) as usize,
+            mfra.len() + 8
+        );
+        assert_eq!(&bytes[bytes.len() - 12..bytes.len() - 8], b"mfro");
+        assert_eq!(summarize(&bytes).unwrap().fragments, 3);
     }
 }

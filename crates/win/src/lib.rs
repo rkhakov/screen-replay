@@ -6,10 +6,12 @@
 mod capture;
 mod encoder;
 mod monitors;
+mod notify;
 mod win_events;
 mod windows_list;
 
 pub use capture::WgcCapture;
 pub use encoder::{create_encoder, create_software_encoder, MfEncoder};
+pub use notify::{ToastNotifier, POWERSHELL_APP_ID};
 pub use win_events::{watch_windows, WatchHandle};
 pub use windows_list::WinWindowSystem;
