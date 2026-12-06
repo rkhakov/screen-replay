@@ -90,7 +90,7 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building the Tauri application")
         .run(|app, ev| match ev {
-            // Only "Выход" (app.exit) ends the app, never a closed window.
+            // Only "Quit" (app.exit) ends the app, never a closed window.
             RunEvent::ExitRequested {
                 code: None, api, ..
             } => api.prevent_exit(),
@@ -102,6 +102,8 @@ fn main() {
 fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let settings_path = state::settings_path();
     let settings = state::load_settings(&settings_path);
+    // Before the tray, any window or any notice is built.
+    sr_core::i18n::set_lang(state::resolve_lang(settings.language));
     let shared = Arc::new(Mutex::new(settings.clone()));
     let recording = Arc::new(AtomicBool::new(false));
     let rec_state = Arc::new(Mutex::new(RecState::NoTarget));

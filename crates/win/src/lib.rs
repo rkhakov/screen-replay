@@ -15,7 +15,8 @@ mod windows_list;
 
 pub use capture::WgcCapture;
 pub use display::{
-    device_of_window, exclude_from_capture, primary_work_area, scale_of_device, work_area_of_device,
+    device_of_window, exclude_from_capture, primary_work_area, scale_of_device,
+    ui_language_is_russian, work_area_of_device,
 };
 pub use encoder::{create_encoder, create_software_encoder, MfEncoder};
 pub use notify::{reveal_in_explorer, ToastNotifier, POWERSHELL_APP_ID};

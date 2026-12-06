@@ -9,7 +9,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, S
 /// Hotkeys that failed to register, by reason. Strings as in the settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct HotkeyStatus {
-    /// Not a valid shortcut ("Неверное сочетание").
+    /// Not a valid shortcut ("Invalid shortcut").
     pub invalid: Vec<String>,
     /// Valid, but registration failed — taken by another program.
     pub busy: Vec<String>,

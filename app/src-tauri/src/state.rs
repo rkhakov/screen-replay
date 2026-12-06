@@ -1,6 +1,7 @@
 //! Managed app state and settings loading.
 use crate::hotkeys::HotkeyStatus;
-use sr_core::{Command, RecState, Rect, Settings, SettingsError};
+use sr_core::i18n::Lang;
+use sr_core::{Command, Language, RecState, Rect, Settings, SettingsError};
 use sr_win::WatchHandle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -84,6 +85,21 @@ pub fn sanitize(mut s: Settings) -> (Settings, Vec<SettingsError>) {
     (s, errors)
 }
 
+/// The language of the app's texts: the setting, or for `System` the
+/// Windows UI language (Russian or else English).
+pub fn resolve_lang(l: Language) -> Lang {
+    resolve_lang_with(l, sr_win::ui_language_is_russian)
+}
+
+fn resolve_lang_with(l: Language, system_is_russian: impl FnOnce() -> bool) -> Lang {
+    match l {
+        Language::En => Lang::En,
+        Language::Ru => Lang::Ru,
+        Language::System if system_is_russian() => Lang::Ru,
+        Language::System => Lang::En,
+    }
+}
+
 /// Takes only the active preset from settings the engine reported (after
 /// "next preset"), keeping everything else the app has — the engine's copy
 /// may predate a save from the settings window. An id the app no longer has
@@ -101,12 +117,21 @@ pub fn merge_active_preset(app: &mut Settings, engine: &Settings) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolve_lang_follows_setting_then_system() {
+        let never = || -> bool { panic!("system language asked") };
+        assert_eq!(resolve_lang_with(Language::En, never), Lang::En);
+        assert_eq!(resolve_lang_with(Language::Ru, never), Lang::Ru);
+        assert_eq!(resolve_lang_with(Language::System, || true), Lang::Ru);
+        assert_eq!(resolve_lang_with(Language::System, || false), Lang::En);
+    }
     use sr_core::{Preset, PresetTarget};
 
     fn with_preset() -> Settings {
         let p = Preset {
             id: uuid::Uuid::new_v4(),
-            name: "Блокнот".into(),
+            name: "Notepad".into(),
             target: PresetTarget::Window {
                 exe_name: "notepad.exe".into(),
                 title_contains: String::new(),
@@ -192,7 +217,7 @@ mod tests {
         let mut app = with_preset();
         let p2 = Preset {
             id: uuid::Uuid::new_v4(),
-            name: "Второй".into(),
+            name: "Second".into(),
             target: PresetTarget::Monitor {
                 device_name: "d".into(),
                 width: 1,
@@ -202,10 +227,10 @@ mod tests {
         app.presets.push(p2.clone());
         app.fps = 50;
         // The engine's copy is older: other fps, only the first preset known
-        // by name "старое".
+        // by name "old".
         let mut engine = with_preset();
         engine.presets = app.presets.clone();
-        engine.presets[0].name = "старое".into();
+        engine.presets[0].name = "old".into();
         engine.active_preset = Some(p2.id);
 
         let before = app.clone();

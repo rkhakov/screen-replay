@@ -287,7 +287,7 @@ impl Write for MemWriter {
 impl FileSink for MemFiles {
     fn create(&self, path: &Path) -> io::Result<Box<dyn OutputFile>> {
         if self.fail.load(Ordering::SeqCst) {
-            return Err(io::Error::other("диск недоступен"));
+            return Err(io::Error::other("disk unavailable"));
         }
         let mut files = self.files.lock().unwrap();
         if files.contains_key(path) {

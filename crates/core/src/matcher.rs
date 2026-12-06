@@ -114,13 +114,13 @@ mod tests {
     #[test]
     fn suggest_strips_app_suffix() {
         assert_eq!(
-            suggest_title_part("Docs — Мой проект - Google Chrome"),
-            "Docs — Мой проект"
+            suggest_title_part("Docs — My project - Google Chrome"),
+            "Docs — My project"
         );
         assert_eq!(
-            suggest_title_part("Docs - Мой проект — Chrome"),
-            "Docs - Мой проект"
+            suggest_title_part("Docs - My project — Chrome"),
+            "Docs - My project"
         );
-        assert_eq!(suggest_title_part("  Блокнот  "), "Блокнот");
+        assert_eq!(suggest_title_part("  Notepad  "), "Notepad");
     }
 }

@@ -1,0 +1,199 @@
+//! User-visible texts in English (the source of truth) and Russian.
+//!
+//! The maps live in `locales/<lang>.json` at the repo root: a flat
+//! `key → text` object with `{name}` placeholders. Lookup falls back from the
+//! current language to English, then to the key itself; it never panics.
+use std::collections::BTreeMap;
+use std::sync::{OnceLock, RwLock};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lang {
+    En,
+    Ru,
+}
+
+type Map = BTreeMap<String, String>;
+
+static CURRENT: RwLock<Lang> = RwLock::new(Lang::En);
+
+/// Sets the process-wide language used by [`tr`] and [`tr_args`].
+pub fn set_lang(lang: Lang) {
+    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = lang;
+}
+
+/// The current language; English until [`set_lang`] is called.
+pub fn lang() -> Lang {
+    *CURRENT.read().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn lang_code(lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => "en",
+        Lang::Ru => "ru",
+    }
+}
+
+/// The text of `key` in the current language.
+pub fn tr(key: &str) -> String {
+    resolve(map(lang()), map(Lang::En), key)
+}
+
+/// [`tr`] with each `{name}` replaced by its value from `args`.
+pub fn tr_args(key: &str, args: &[(&str, &str)]) -> String {
+    substitute(&tr(key), args)
+}
+
+/// Every key with its text in `lang`, English where `lang` has none.
+pub fn strings(lang: Lang) -> Map {
+    let mut all = map(Lang::En).clone();
+    all.extend(map(lang).iter().map(|(k, v)| (k.clone(), v.clone())));
+    all
+}
+
+/// The parsed map of `lang`; empty (so lookups fall back) if the embedded
+/// file is invalid, which the tests rule out.
+fn map(lang: Lang) -> &'static Map {
+    static EN: OnceLock<Map> = OnceLock::new();
+    static RU: OnceLock<Map> = OnceLock::new();
+    let (cell, json) = match lang {
+        Lang::En => (&EN, include_str!("../../../locales/en.json")),
+        Lang::Ru => (&RU, include_str!("../../../locales/ru.json")),
+    };
+    cell.get_or_init(|| {
+        serde_json::from_str(json).unwrap_or_else(|e| {
+            log::error!("locale {}: {e}", lang_code(lang));
+            Map::new()
+        })
+    })
+}
+
+/// `key` in `cur`, else in `en`, else the key itself.
+fn resolve(cur: &Map, en: &Map, key: &str) -> String {
+    cur.get(key)
+        .or_else(|| en.get(key))
+        .cloned()
+        .unwrap_or_else(|| key.to_string())
+}
+
+/// One pass over `template`: each `{name}` with a value in `args` is
+/// replaced; inserted values are never scanned again. Unknown placeholders
+/// and unmatched braces are kept as they are.
+fn substitute(template: &str, args: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let value = after.find('}').and_then(|close| {
+            let name = &after[..close];
+            let (_, v) = args.iter().find(|(n, _)| *n == name)?;
+            Some((*v, close))
+        });
+        match value {
+            Some((v, close)) => {
+                out.push_str(v);
+                rest = &after[close + 1..];
+            }
+            None => {
+                out.push('{');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Serializes tests that change the process-wide language.
+#[cfg(test)]
+pub(crate) static TEST_LANG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// The `{name}` placeholders of `s`.
+    fn placeholders(s: &str) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        let mut rest = s;
+        while let Some(open) = rest.find('{') {
+            let after = &rest[open + 1..];
+            match after.find('}') {
+                Some(close) => {
+                    out.insert(after[..close].to_string());
+                    rest = &after[close + 1..];
+                }
+                None => break,
+            }
+        }
+        out
+    }
+
+    fn pair(entries: &[(&str, &str)]) -> Map {
+        entries
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn en_and_ru_have_same_keys() {
+        let (en, ru) = (map(Lang::En), map(Lang::Ru));
+        assert!(!en.is_empty(), "locales/en.json is empty or invalid");
+        let en_keys: Vec<_> = en.keys().collect();
+        let ru_keys: Vec<_> = ru.keys().collect();
+        assert_eq!(en_keys, ru_keys);
+    }
+
+    #[test]
+    fn placeholders_match_per_key() {
+        let (en, ru) = (map(Lang::En), map(Lang::Ru));
+        assert!(!en.is_empty());
+        for (key, text) in en {
+            let ru_text = ru.get(key).map(String::as_str).unwrap_or("");
+            assert_eq!(
+                placeholders(text),
+                placeholders(ru_text),
+                "placeholders of {key}"
+            );
+        }
+    }
+
+    #[test]
+    fn tr_falls_back_to_english_then_key() {
+        let en = pair(&[("a", "A en"), ("b", "B en")]);
+        let ru = pair(&[("a", "A ru")]);
+        assert_eq!(resolve(&ru, &en, "a"), "A ru");
+        assert_eq!(resolve(&ru, &en, "b"), "B en");
+        assert_eq!(resolve(&ru, &en, "missing.key"), "missing.key");
+    }
+
+    #[test]
+    fn tr_args_substitutes_once() {
+        assert_eq!(
+            substitute("Preset {name}: {n}", &[("name", "{n}"), ("n", "5")]),
+            "Preset {n}: 5"
+        );
+        // An unknown placeholder and a lone brace stay as they are.
+        assert_eq!(substitute("{x} and {", &[("name", "v")]), "{x} and {");
+    }
+
+    #[test]
+    fn strings_ru_is_complete() {
+        let (en, ru) = (map(Lang::En), map(Lang::Ru));
+        let all = strings(Lang::Ru);
+        assert!(!all.is_empty());
+        assert_eq!(all.len(), en.len());
+        for (key, text) in &all {
+            assert_eq!(Some(text), ru.get(key), "{key} is missing in ru.json");
+        }
+        assert_eq!(&strings(Lang::En), en);
+    }
+
+    #[test]
+    fn lang_codes() {
+        assert_eq!(lang_code(Lang::En), "en");
+        assert_eq!(lang_code(Lang::Ru), "ru");
+    }
+}

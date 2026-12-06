@@ -5,6 +5,7 @@ use crate::state::{lock, sanitize, AppState, RegionPick};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
+use sr_core::i18n::{tr, tr_args};
 use sr_core::{
     buffer_memory_estimate_bytes, match_window, suggest_title_part, Command, Indication,
     MatchResult, MonitorInfo, PresetTarget, Rect, Settings, SettingsError, Theme, WindowId,
@@ -32,7 +33,6 @@ pub const EV_WINDOW_SHOWN: &str = "settings-shown";
 /// preset editor so window snapshots do not stay in memory.
 pub const EV_WINDOW_HIDDEN: &str = "settings-hidden";
 
-const RECORDING_MSG: &str = "Нельзя менять настройки во время записи";
 /// Smallest region side, physical pixels (minimum output frame).
 const MIN_REGION: u32 = 64;
 /// Used for the memory estimate when no monitor is reported.
@@ -69,12 +69,12 @@ impl SaveError {
     fn recording() -> Self {
         Self {
             recording: true,
-            ..Self::message(RECORDING_MSG)
+            ..Self::message(tr("error.recording_locked"))
         }
     }
 }
 
-/// An open window for the "+ Окно" picker.
+/// An open window for the "+ Window" picker.
 #[derive(Debug, Clone, Serialize)]
 pub struct WindowEntry {
     #[serde(flatten)]
@@ -158,10 +158,7 @@ pub fn field_errors(s: &Settings) -> Vec<FieldError> {
             ..
         } if !region_fits(rect, *monitor_width, *monitor_height) => Some(FieldError {
             field: "presets",
-            message: format!(
-                "Область пресета «{}» меньше 64×64 или выходит за пределы монитора — выделите её заново",
-                p.name
-            ),
+            message: tr_args("error.region_invalid", &[("name", &p.name)]),
         }),
         _ => None,
     }));
@@ -252,7 +249,7 @@ pub fn store_ui_settings(
     let mut s = lock(&state.settings).clone();
     merge_ui_settings(&mut s, indication, theme);
     s.save(&state.settings_path)
-        .map_err(|e| format!("Не удалось сохранить настройки: {e}"))?;
+        .map_err(|e| tr_args("error.save_settings", &[("error", &e.to_string())]))?;
     *lock(&state.settings) = s;
     Ok(())
 }
@@ -306,8 +303,9 @@ pub fn save_settings(
     }
     fix_active_preset(&mut s);
     let prev_indication = lock(&state.settings).indication;
-    s.save(&state.settings_path)
-        .map_err(|e| SaveError::message(format!("Не удалось сохранить настройки: {e}")))?;
+    s.save(&state.settings_path).map_err(|e| {
+        SaveError::message(tr_args("error.save_settings", &[("error", &e.to_string())]))
+    })?;
     *lock(&state.settings) = s.clone();
     let _ = state.tx.send(Command::SettingsChanged(s.clone()));
     let status = hotkeys::apply(&app, &s.hotkeys);
@@ -344,12 +342,13 @@ pub fn get_log_path(state: State<'_, AppState>) -> PathBuf {
 /// when it exists.
 #[tauri::command]
 pub fn open_log_folder(state: State<'_, AppState>) -> Result<(), String> {
-    let dir = log_dir(&state).ok_or_else(|| "Папка журнала не найдена".to_string())?;
+    let dir = log_dir(&state).ok_or_else(|| tr("error.log_folder_not_found"))?;
     let log = crate::logfile::log_path(&dir);
     let opened = if log.is_file() {
         sr_win::reveal_in_explorer(&log)
     } else {
-        std::fs::create_dir_all(&dir).map_err(|e| format!("Не удалось открыть папку: {e}"))?;
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| tr_args("error.open_folder", &[("error", &e.to_string())]))?;
         // Explorer understands only backslashes.
         let dir = dir.display().to_string().replace('/', "\\");
         std::process::Command::new("explorer.exe")
@@ -357,7 +356,7 @@ pub fn open_log_folder(state: State<'_, AppState>) -> Result<(), String> {
             .spawn()
             .map(|_| ())
     };
-    opened.map_err(|e| format!("Не удалось открыть Проводник: {e}"))
+    opened.map_err(|e| tr_args("error.open_explorer", &[("error", &e.to_string())]))
 }
 
 /// The log lives next to the settings file.
@@ -429,7 +428,7 @@ pub fn memory_estimate(fps: u32, pre_secs: u32) -> u64 {
 #[tauri::command]
 pub async fn pick_folder(app: AppHandle) -> Option<PathBuf> {
     let (tx, rx) = oneshot::channel();
-    let mut dialog = app.dialog().file().set_title("Папка для записей");
+    let mut dialog = app.dialog().file().set_title(tr("dialog.output_folder"));
     if let Some(st) = app.try_state::<AppState>() {
         let dir = lock(&st.settings).output_dir.clone();
         if dir.is_dir() {
@@ -454,14 +453,14 @@ pub async fn pick_region(app: AppHandle, device_name: String) -> Result<Option<R
         .monitors()
         .into_iter()
         .find(|m| m.device_name == device_name)
-        .ok_or_else(|| "Монитор не найден".to_string())?;
+        .ok_or_else(|| tr("error.monitor_not_found"))?;
     let st = app.state::<AppState>();
     let theme = theme_to_tauri(lock(&st.settings).theme);
     let (tx, rx) = oneshot::channel();
     {
         let mut pick = lock(&st.region_pick);
         if pick.is_some() {
-            return Err("Выбор области уже открыт".into());
+            return Err(tr("error.region_picker_open"));
         }
         *pick = Some(RegionPick {
             tx,
@@ -471,7 +470,7 @@ pub async fn pick_region(app: AppHandle, device_name: String) -> Result<Option<R
     }
     let built =
         WebviewWindowBuilder::new(&app, REGION_WINDOW, WebviewUrl::App("region.html".into()))
-            .title("Выбор области")
+            .title(tr("window.region_picker"))
             .decorations(false)
             .transparent(true)
             .shadow(false)
@@ -485,7 +484,10 @@ pub async fn pick_region(app: AppHandle, device_name: String) -> Result<Option<R
         Ok(w) => w,
         Err(e) => {
             lock(&st.region_pick).take();
-            return Err(format!("Не удалось открыть выбор области: {e}"));
+            return Err(tr_args(
+                "error.open_region_picker",
+                &[("error", &e.to_string())],
+            ));
         }
     };
     // Position first: moving onto a monitor with another DPI may rescale the
@@ -666,10 +668,7 @@ mod tests {
         assert_eq!(field_names(&s), ["hotkeys"]);
         let mut s = Settings::default();
         s.hotkeys.stop = "".into();
-        assert_eq!(
-            field_errors(&s)[0].message,
-            "Сочетание клавиш не может быть пустым"
-        );
+        assert_eq!(field_errors(&s)[0].message, tr("error.empty_hotkey"));
     }
 
     #[test]
@@ -749,7 +748,7 @@ mod tests {
     fn refusal_during_recording_is_flagged_for_the_ui() {
         let v = serde_json::to_value(SaveError::recording()).unwrap();
         assert_eq!(v["recording"], true);
-        assert_eq!(v["message"], RECORDING_MSG);
+        assert_eq!(v["message"], tr("error.recording_locked"));
         assert_eq!(v["fields"], serde_json::json!([]));
         assert_eq!(
             serde_json::to_value(SaveError::message("x")).unwrap()["recording"],
@@ -788,8 +787,8 @@ mod tests {
         };
         let mut s = Settings {
             presets: vec![
-                region("Хорошая", r(100, 100, 640, 480)),
-                region("Старая", r(2000, 1200, 640, 480)),
+                region("Good", r(100, 100, 640, 480)),
+                region("Old", r(2000, 1200, 640, 480)),
                 monitor_preset(),
             ],
             ..Settings::default()
@@ -798,7 +797,7 @@ mod tests {
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].field, "presets");
         assert!(
-            errors[0].message.contains("«Старая»"),
+            errors[0].message == tr_args("error.region_invalid", &[("name", "Old")]),
             "{}",
             errors[0].message
         );

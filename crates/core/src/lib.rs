@@ -5,6 +5,7 @@ pub mod fakes;
 pub mod fmp4;
 pub mod frame;
 pub mod h264;
+pub mod i18n;
 pub mod matcher;
 pub mod naming;
 pub mod notices;
@@ -28,6 +29,6 @@ pub use platform::{
 pub use recorder::{Input, NoticeKind, Output, RecState, Recorder};
 pub use ringbuffer::RingBuffer;
 pub use settings::{
-    buffer_memory_estimate_bytes, default_bitrate, Corner, Hotkeys, Indication, Preset, PresetId,
-    PresetTarget, Rect, Settings, SettingsError, Theme,
+    buffer_memory_estimate_bytes, default_bitrate, Corner, Hotkeys, Indication, Language, Preset,
+    PresetId, PresetTarget, Rect, Settings, SettingsError, Theme,
 };

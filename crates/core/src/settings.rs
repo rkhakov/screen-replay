@@ -101,19 +101,46 @@ impl Default for Indication {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+/// Language of the app's texts; `System` follows the Windows UI language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    #[default]
+    System,
+    En,
+    Ru,
+}
+
+/// A settings validation error. Displays as its text in the current language.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsError {
-    #[error("Запас «до» должен быть от 0 до 300 секунд")]
     PreRollOutOfRange,
-    #[error("Запас «после» должен быть от 0 до 300 секунд")]
     PostRollOutOfRange,
-    #[error("Частота кадров должна быть от 1 до 60")]
     FpsOutOfRange,
-    #[error("Сочетания клавиш должны различаться")]
     DuplicateHotkeys,
-    #[error("Сочетание клавиш не может быть пустым")]
     EmptyHotkey,
 }
+
+impl SettingsError {
+    /// Locale key of the error text.
+    pub fn key(&self) -> &'static str {
+        match self {
+            SettingsError::PreRollOutOfRange => "error.pre_roll_range",
+            SettingsError::PostRollOutOfRange => "error.post_roll_range",
+            SettingsError::FpsOutOfRange => "error.fps_range",
+            SettingsError::DuplicateHotkeys => "error.duplicate_hotkeys",
+            SettingsError::EmptyHotkey => "error.empty_hotkey",
+        }
+    }
+}
+
+impl std::fmt::Display for SettingsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&crate::i18n::tr(self.key()))
+    }
+}
+
+impl std::error::Error for SettingsError {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -129,6 +156,7 @@ pub struct Settings {
     pub active_preset: Option<PresetId>,
     pub indication: Indication,
     pub theme: Theme,
+    pub language: Language,
 }
 
 impl Default for Settings {
@@ -149,6 +177,7 @@ impl Default for Settings {
             active_preset: None,
             indication: Indication::default(),
             theme: Theme::default(),
+            language: Language::default(),
         }
     }
 }
@@ -355,6 +384,28 @@ mod tests {
     }
 
     #[test]
+    fn old_file_without_language_loads_as_system() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, r#"{"fps": 45, "theme": "dark"}"#).unwrap();
+        let s = Settings::load(&path);
+        assert_eq!(s.fps, 45);
+        assert_eq!(s.language, Language::System);
+    }
+
+    #[test]
+    fn language_serializes_lowercase() {
+        assert_eq!(serde_json::to_string(&Language::En).unwrap(), r#""en""#);
+        assert_eq!(serde_json::to_string(&Language::Ru).unwrap(), r#""ru""#);
+        assert_eq!(
+            serde_json::to_string(&Language::System).unwrap(),
+            r#""system""#
+        );
+        let s: Settings = serde_json::from_str(r#"{"language": "ru"}"#).unwrap();
+        assert_eq!(s.language, Language::Ru);
+    }
+
+    #[test]
     fn load_partial_file_fills_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
@@ -369,14 +420,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sub").join("settings.json");
         let p1 = preset(
-            "Окно",
+            "Window",
             PresetTarget::Window {
                 exe_name: "a.exe".into(),
                 title_contains: "Doc".into(),
             },
         );
         let p2 = preset(
-            "Монитор",
+            "Monitor",
             PresetTarget::Monitor {
                 device_name: "\\\\.\\DISPLAY1".into(),
                 width: 1920,
@@ -384,7 +435,7 @@ mod tests {
             },
         );
         let p3 = preset(
-            "Область",
+            "Region",
             PresetTarget::Region {
                 device_name: "\\\\.\\DISPLAY2".into(),
                 monitor_width: 2560,

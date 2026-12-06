@@ -108,7 +108,7 @@ struct PillState {
     hwnd: Option<isize>,
     /// Bumped by every show or hide; the safety net acts only if it is unchanged.
     epoch: u64,
-    /// «Сохранено» or the preview is showing (it asks to be hidden after 2 s).
+    /// "Saved" or the preview is showing (it asks to be hidden after 2 s).
     transient: bool,
     /// The recording's progress, kept whether the pill shows or not, so a
     /// pill shown mid-recording continues the clock.
@@ -145,7 +145,7 @@ pub fn create(app: &AppHandle) {
         INDICATOR_WINDOW,
         WebviewUrl::App("indicator.html".into()),
     )
-    .title("Backreel — индикатор")
+    .title(sr_core::i18n::tr("window.indicator"))
     .inner_size(PILL_W, PILL_H)
     .transparent(true)
     .decorations(false)
@@ -365,7 +365,7 @@ fn arm_safety_net(app: &AppHandle) {
     });
 }
 
-/// The pill page is done showing «Сохранено» or the preview. Ignored if the
+/// The pill page is done showing "Saved" or the preview. Ignored if the
 /// pill shows something else by now.
 #[tauri::command]
 pub fn indicator_hide(app: AppHandle) {

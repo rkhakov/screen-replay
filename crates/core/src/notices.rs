@@ -1,3 +1,4 @@
+use crate::i18n::{tr, tr_args};
 use std::path::{Path, PathBuf};
 
 /// User-facing notifications. All texts live here.
@@ -13,7 +14,7 @@ pub enum Notice {
     Saved(PathBuf),
     /// The encoder failed mid-recording; the file holds everything up to the failure.
     RecordingInterrupted(PathBuf),
-    /// Saving failed; the detail (usually an OS error) follows the Russian text.
+    /// Saving failed; the detail (usually an OS error) follows the text.
     SaveFailed(String),
     /// Start/Stop without a single captured frame.
     NoFrames,
@@ -33,34 +34,30 @@ pub enum Notice {
 }
 
 impl Notice {
+    /// The text in the current language (see [`crate::i18n`]).
     pub fn text(&self) -> String {
+        let name = |key, n: &str| tr_args(key, &[("name", n)]);
+        let file = |key, p: &Path| tr_args(key, &[("file", &file_label(p))]);
         match self {
-            Notice::PresetNotFound(n) => format!("Пресет «{n}» не нашёл окно — настройте заново"),
-            Notice::PresetFound(n) => format!("Пресет «{n}» нашёл окно"),
-            Notice::PresetSwitched(n) => format!("Активный пресет: {n}"),
-            Notice::SwitchBlocked => "Идёт запись — пресет можно сменить после сохранения".into(),
-            Notice::Minimized => "Окно свёрнуто — на записи его не видно".into(),
-            Notice::WindowClosed(n) => format!("Окно пресета «{n}» закрыто"),
-            Notice::ResizeRestart => "Размер окна изменился — запас «до» набирается заново".into(),
-            Notice::Saved(p) => format!("Запись сохранена: {}", file_label(p)),
-            Notice::RecordingInterrupted(p) => format!(
-                "Запись прервана из-за ошибки кодировщика, сохранено до момента сбоя: {}",
-                file_label(p)
-            ),
-            Notice::SaveFailed(e) => format!("Не удалось сохранить запись: {e}"),
-            Notice::NoFrames => "Не удалось сохранить запись: нет кадров для записи".into(),
-            Notice::EncoderFailed => "Не удалось сохранить запись: ошибка кодировщика видео".into(),
-            Notice::EncoderUnavailable => {
-                "Не удалось запустить кодировщик видео — запись недоступна, повторяю попытки".into()
-            }
-            Notice::MonitorChanged(n) => {
-                format!("Монитор пресета «{n}» изменился — настройте заново")
-            }
-            Notice::MonitorUnavailable(n) => format!("Монитор пресета «{n}» недоступен"),
-            Notice::NoPresets => "Нет активного пресета — создайте его в настройках".into(),
-            Notice::HotkeyBusy(keys) => format!("Хоткей занят: {keys}"),
-            Notice::RecordingStarted => "Запись началась".into(),
-            Notice::Finishing(n) => format!("Остановлено — дописываю ещё {n} с"),
+            Notice::PresetNotFound(n) => name("notice.preset_not_found", n),
+            Notice::PresetFound(n) => name("notice.preset_found", n),
+            Notice::PresetSwitched(n) => name("notice.preset_switched", n),
+            Notice::SwitchBlocked => tr("notice.switch_blocked"),
+            Notice::Minimized => tr("notice.minimized"),
+            Notice::WindowClosed(n) => name("notice.window_closed", n),
+            Notice::ResizeRestart => tr("notice.resize_restart"),
+            Notice::Saved(p) => file("notice.saved", p),
+            Notice::RecordingInterrupted(p) => file("notice.recording_interrupted", p),
+            Notice::SaveFailed(e) => tr_args("notice.save_failed", &[("error", e)]),
+            Notice::NoFrames => tr("notice.no_frames"),
+            Notice::EncoderFailed => tr("notice.encoder_failed"),
+            Notice::EncoderUnavailable => tr("notice.encoder_unavailable"),
+            Notice::MonitorChanged(n) => name("notice.monitor_changed", n),
+            Notice::MonitorUnavailable(n) => name("notice.monitor_unavailable", n),
+            Notice::NoPresets => tr("notice.no_presets"),
+            Notice::HotkeyBusy(keys) => tr_args("notice.hotkey_busy", &[("keys", keys)]),
+            Notice::RecordingStarted => tr("notice.recording_started"),
+            Notice::Finishing(n) => tr_args("notice.finishing", &[("secs", &n.to_string())]),
         }
     }
 
@@ -94,9 +91,28 @@ fn file_label(p: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{set_lang, Lang, TEST_LANG_LOCK};
 
+    /// Texts in the current language: English by default, Russian verbatim.
     #[test]
     fn notice_texts() {
+        let _guard = TEST_LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_lang(Lang::En);
+        assert_eq!(
+            Notice::Saved("C:/v/a.mp4".into()).text(),
+            "Recording saved: a.mp4"
+        );
+        assert_eq!(
+            Notice::PresetNotFound("Browser".into()).text(),
+            "Preset “Browser” can't find its window — set it up again"
+        );
+        assert_eq!(Notice::Finishing(5).text(), "Stopped — recording 5 s more");
+        assert_eq!(
+            Notice::SaveFailed("disk full".into()).text(),
+            "Couldn't save the recording: disk full"
+        );
+
+        set_lang(Lang::Ru);
         assert_eq!(
             Notice::Minimized.text(),
             "Окно свёрнуто — на записи его не видно"
@@ -165,15 +181,12 @@ mod tests {
             Notice::HotkeyBusy("Ctrl+Shift+F9, Ctrl+Shift+F11".into()).text(),
             "Хоткей занят: Ctrl+Shift+F9, Ctrl+Shift+F11"
         );
-    }
-
-    #[test]
-    fn notice_texts_new() {
         assert_eq!(Notice::RecordingStarted.text(), "Запись началась");
         assert_eq!(
             Notice::Finishing(5).text(),
             "Остановлено — дописываю ещё 5 с"
         );
+        set_lang(Lang::En);
     }
 
     #[test]

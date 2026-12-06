@@ -1,4 +1,5 @@
-//! Per-monitor geometry and DPI, and capture exclusion for overlay windows.
+//! Per-monitor geometry and DPI, capture exclusion for overlay windows, and
+//! the Windows UI language.
 //! Coordinates are virtual-screen physical pixels when the process is
 //! Per-Monitor-V2 DPI aware.
 use crate::monitors::{device_name_of, handle_of_device, monitor_info_ex};
@@ -6,6 +7,7 @@ use sr_core::platform::WindowId;
 use sr_core::Rect;
 use std::ffi::c_void;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::Graphics::Gdi::{
     MonitorFromPoint, MonitorFromWindow, HMONITOR, MONITOR_DEFAULTTONEAREST,
     MONITOR_DEFAULTTOPRIMARY,
@@ -15,6 +17,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, IsWindow, SetWindowDisplayAffinity, SM_CXSCREEN, SM_CYSCREEN,
     WDA_EXCLUDEFROMCAPTURE,
 };
+
+/// Whether the user's Windows UI language is Russian.
+pub fn ui_language_is_russian() -> bool {
+    is_russian_langid(unsafe { GetUserDefaultUILanguage() })
+}
+
+/// LANG_RUSSIAN, the primary language of a LANGID (its low 10 bits).
+fn is_russian_langid(langid: u16) -> bool {
+    langid & 0x3FF == 0x19
+}
 
 /// The work area (`rcWork`: the monitor minus taskbar and docked bars) of the
 /// monitor with GDI device name `device_name`, e.g. `\\.\DISPLAY1`.
@@ -83,4 +95,17 @@ fn work_area(m: HMONITOR) -> Option<Rect> {
         w: (right - left).max(0) as u32,
         h: (bottom - top).max(0) as u32,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn russian_is_detected_by_primary_language() {
+        assert!(is_russian_langid(0x0419)); // ru-RU
+        assert!(is_russian_langid(0x0819)); // ru-MD
+        assert!(!is_russian_langid(0x0409)); // en-US
+        assert!(!is_russian_langid(0x0422)); // uk-UA
+    }
 }

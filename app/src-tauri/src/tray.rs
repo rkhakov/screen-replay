@@ -1,5 +1,6 @@
 //! Tray icon and its menu.
 use crate::state::{lock, AppState};
+use sr_core::i18n::tr;
 use sr_core::{Command, PresetId, RecState, Settings};
 use std::sync::atomic::Ordering;
 use tauri::image::Image;
@@ -21,7 +22,7 @@ const FINISHING_ICON: &[u8] = include_bytes!("../icons/finishing.png");
 /// What the menu shows, independent of Tauri.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuModel {
-    pub header: &'static str,
+    pub header: String,
     pub presets: Vec<PresetItem>,
     pub start_enabled: bool,
     pub stop_enabled: bool,
@@ -41,13 +42,13 @@ pub fn is_recording(state: RecState) -> bool {
 
 pub fn model(s: &Settings, state: RecState) -> MenuModel {
     let recording = is_recording(state);
-    let header = match state {
-        RecState::NoTarget => "Окно не найдено",
-        RecState::Ready if s.pre_roll_secs > 0 => "Буфер идёт",
-        RecState::Ready => "Готов к записи",
-        RecState::Recording => "Идёт запись",
-        RecState::Tail { .. } => "Дописываю…",
-    };
+    let header = tr(match state {
+        RecState::NoTarget => "tray.no_target",
+        RecState::Ready if s.pre_roll_secs > 0 => "tray.buffering",
+        RecState::Ready => "tray.ready",
+        RecState::Recording => "tray.recording",
+        RecState::Tail { .. } => "tray.finishing",
+    });
     let presets = s
         .presets
         .iter()
@@ -114,7 +115,7 @@ pub fn rebuild(app: &AppHandle, s: &Settings, state: RecState) {
 fn build_menu(app: &AppHandle, m: &MenuModel) -> tauri::Result<Menu<tauri::Wry>> {
     let none = None::<&str>;
     let menu = Menu::new(app)?;
-    menu.append(&MenuItem::with_id(app, "header", m.header, false, none)?)?;
+    menu.append(&MenuItem::with_id(app, "header", &m.header, false, none)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     if !m.presets.is_empty() {
         for p in &m.presets {
@@ -128,28 +129,34 @@ fn build_menu(app: &AppHandle, m: &MenuModel) -> tauri::Result<Menu<tauri::Wry>>
     menu.append(&MenuItem::with_id(
         app,
         START,
-        "Начать запись",
+        tr("tray.start"),
         m.start_enabled,
         none,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         STOP,
-        "Остановить запись",
+        tr("tray.stop"),
         m.stop_enabled,
         none,
     )?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, SETTINGS, "Настройки…", true, none)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        SETTINGS,
+        tr("tray.settings"),
+        true,
+        none,
+    )?)?;
     menu.append(&MenuItem::with_id(
         app,
         OPEN_DIR,
-        "Открыть папку записей",
+        tr("tray.open_folder"),
         true,
         none,
     )?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, QUIT, "Выход", true, none)?)?;
+    menu.append(&MenuItem::with_id(app, QUIT, tr("tray.quit"), true, none)?)?;
     Ok(menu)
 }
 
@@ -226,7 +233,7 @@ mod tests {
                 height: 1,
             },
         };
-        let presets = vec![p("Первый"), p("Второй")];
+        let presets = vec![p("First"), p("Second")];
         Settings {
             pre_roll_secs: pre,
             active_preset: Some(presets[1].id),
@@ -239,14 +246,14 @@ mod tests {
     fn header_per_state() {
         let s = settings(60);
         let header = |s: &Settings, st| model(s, st).header;
-        assert_eq!(header(&s, RecState::Ready), "Буфер идёт");
-        assert_eq!(header(&settings(0), RecState::Ready), "Готов к записи");
-        assert_eq!(header(&s, RecState::Recording), "Идёт запись");
+        assert_eq!(header(&s, RecState::Ready), tr("tray.buffering"));
+        assert_eq!(header(&settings(0), RecState::Ready), tr("tray.ready"));
+        assert_eq!(header(&s, RecState::Recording), tr("tray.recording"));
         let tail = RecState::Tail {
             until: Duration::from_secs(5),
         };
-        assert_eq!(header(&s, tail), "Дописываю…");
-        assert_eq!(header(&s, RecState::NoTarget), "Окно не найдено");
+        assert_eq!(header(&s, tail), tr("tray.finishing"));
+        assert_eq!(header(&s, RecState::NoTarget), tr("tray.no_target"));
     }
 
     #[test]
@@ -254,7 +261,7 @@ mod tests {
         let s = settings(60);
         let m = model(&s, RecState::Ready);
         let names: Vec<_> = m.presets.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["Первый", "Второй"]);
+        assert_eq!(names, ["First", "Second"]);
         assert_eq!(
             m.presets.iter().map(|p| p.checked).collect::<Vec<_>>(),
             [false, true]

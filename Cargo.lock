@@ -3423,7 +3423,6 @@ dependencies = [
  "serde_json",
  "sr-core",
  "tempfile",
- "thiserror 1.0.69",
  "uuid",
 ]
 

@@ -19,9 +19,9 @@ pub enum Action {
     ShowFinishing {
         secs: u32,
     },
-    /// Green pill «Сохранено»; it hides itself after 2 s.
+    /// Green "Saved" pill; it hides itself after 2 s.
     ShowSaved,
-    /// Sample pill «Здесь будет плашка» in the chosen corner; it hides
+    /// Sample pill ("The pill will be here") in the chosen corner; it hides
     /// itself after 2 s.
     ShowPreview,
     HidePill,
@@ -243,7 +243,7 @@ mod tests {
     fn errors() -> Vec<Notice> {
         vec![
             Notice::RecordingInterrupted(PathBuf::from("C:/v/a.mp4")),
-            Notice::SaveFailed("диск полон".into()),
+            Notice::SaveFailed("disk full".into()),
             Notice::NoFrames,
             Notice::EncoderFailed,
         ]
