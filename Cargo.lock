@@ -3093,6 +3093,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 name = "screen-record"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "dirs 5.0.1",
  "log",
@@ -3433,6 +3434,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "log",
+ "png",
  "sr-core",
  "tauri-winrt-notification",
  "uuid",

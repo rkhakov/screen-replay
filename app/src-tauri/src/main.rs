@@ -62,6 +62,7 @@ fn main() {
             commands::get_log_path,
             commands::open_log_folder,
             commands::list_windows,
+            commands::window_thumbnail,
             commands::count_matches,
             commands::list_monitors,
             commands::memory_estimate,

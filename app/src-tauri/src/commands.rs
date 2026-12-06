@@ -2,11 +2,13 @@
 //! picker overlay (`ui/region.html`).
 use crate::hotkeys::{self, HotkeyStatus};
 use crate::state::{lock, sanitize, AppState, RegionPick};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sr_core::{
     buffer_memory_estimate_bytes, match_window, suggest_title_part, Command, Indication,
-    MatchResult, MonitorInfo, PresetTarget, Rect, Settings, SettingsError, Theme, WindowInfo,
-    WindowSystem,
+    MatchResult, MonitorInfo, PresetTarget, Rect, Settings, SettingsError, Theme, WindowId,
+    WindowInfo, WindowSystem,
 };
 use sr_win::WinWindowSystem;
 use std::path::PathBuf;
@@ -76,6 +78,14 @@ pub struct WindowEntry {
     pub info: WindowInfo,
     /// Title part proposed for the preset (`suggest_title_part`).
     pub suggested_title: String,
+}
+
+/// Snapshot and icon of a window for the picker card, as PNG data URLs.
+#[derive(Debug, Clone, Serialize)]
+pub struct ThumbnailEntry {
+    pub image: Option<String>,
+    pub icon: Option<String>,
+    pub minimized: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -364,6 +374,26 @@ pub async fn list_windows() -> Vec<WindowEntry> {
         .collect()
 }
 
+/// Snapshot and icon of window `id` (as `list_windows` returned it), or
+/// `None` if it no longer exists. Runs off the async runtime.
+#[tauri::command]
+pub async fn window_thumbnail(id: isize) -> Option<ThumbnailEntry> {
+    tauri::async_runtime::spawn_blocking(move || {
+        sr_win::window_thumbnail(WindowId(id)).map(|t| ThumbnailEntry {
+            image: t.image_png.as_deref().map(png_data_url),
+            icon: t.icon_png.as_deref().map(png_data_url),
+            minimized: t.minimized,
+        })
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+fn png_data_url(png: &[u8]) -> String {
+    format!("data:image/png;base64,{}", BASE64.encode(png))
+}
+
 #[tauri::command]
 pub async fn count_matches(exe: String, title: String) -> usize {
     match_count(match_window(&exe, &title, &WinWindowSystem.list_windows()))
@@ -510,7 +540,7 @@ pub fn region_closed(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sr_core::{Corner, Preset, WindowId};
+    use sr_core::{Corner, Preset};
     use std::sync::atomic::AtomicBool;
     use std::sync::{mpsc, Arc, Mutex};
 
@@ -654,6 +684,44 @@ mod tests {
         s.hotkeys.stop = "Ctrl+Nonsense".into();
         s.hotkeys.next_preset = "Alt+Nonsense".into();
         assert!(field_errors(&s).is_empty());
+    }
+
+    #[test]
+    fn window_entry_id_serializes_as_a_number() {
+        let entry = WindowEntry {
+            info: WindowInfo {
+                id: WindowId(4242),
+                exe_name: "a.exe".into(),
+                title: "A".into(),
+            },
+            suggested_title: "A".into(),
+        };
+        assert_eq!(serde_json::to_value(&entry).unwrap()["id"], 4242);
+    }
+
+    #[test]
+    fn thumbnail_entry_serializes_for_the_ui() {
+        let v = serde_json::to_value(ThumbnailEntry {
+            image: None,
+            icon: Some("data:image/png;base64,AA==".into()),
+            minimized: true,
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "image": null,
+                "icon": "data:image/png;base64,AA==",
+                "minimized": true
+            })
+        );
+    }
+
+    #[test]
+    fn png_data_url_has_png_prefix() {
+        let url = png_data_url(&[1, 2, 3]);
+        assert!(url.starts_with("data:image/png;base64,"), "{url}");
+        assert_eq!(url, "data:image/png;base64,AQID");
     }
 
     #[test]
