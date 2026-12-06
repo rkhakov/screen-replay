@@ -16,10 +16,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::atomic::Ordering;
-use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
-    WebviewWindowBuilder,
-};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::Shortcut;
 use tokio::sync::oneshot;
@@ -457,7 +454,10 @@ pub fn open_capture_settings() -> Result<(), String> {
 /// Restarts the app: a granted permission applies only to a new process.
 #[tauri::command]
 pub fn restart_app(app: AppHandle) {
-    app.restart();
+    // Commands without `async` run on the main thread, where `restart()`
+    // would skip `RunEvent::Exit` and the app's shutdown; this one goes
+    // through the event loop.
+    app.request_restart();
 }
 
 /// The log lives next to the settings file.
@@ -598,8 +598,9 @@ pub async fn pick_region(app: AppHandle, device_name: String) -> Result<Option<R
     };
     // Position first: moving onto a monitor with another DPI may rescale the
     // window, so the size is set once it is there.
-    let _ = win.set_position(PhysicalPosition::new(mon.x, mon.y));
-    let _ = win.set_size(PhysicalSize::new(mon.width, mon.height));
+    let scale = platform::scale_of_device(&mon.device_name);
+    platform::move_window(&win, mon.x, mon.y, scale);
+    platform::resize_window(&win, mon.width, mon.height, scale);
     // The settings window is hidden so the area under it can be selected.
     let main = app
         .get_webview_window(crate::MAIN_WINDOW)

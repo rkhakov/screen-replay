@@ -8,7 +8,7 @@ mod imp {
     use sr_core::{CaptureSource, MonitorInfo};
     use std::io;
     use std::path::{Path, PathBuf};
-    use tauri::WebviewWindow;
+    use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
@@ -84,16 +84,27 @@ mod imp {
         Ok(())
     }
 
-    /// Hides the pill from screen capture (`WDA_EXCLUDEFROMCAPTURE`). True on
-    /// success.
-    pub fn pill_exclude_from_capture(w: &WebviewWindow) -> bool {
+    /// Hides the pill from screen capture (`WDA_EXCLUDEFROMCAPTURE`).
+    /// `Some(success)`, or `None` (already logged) without a native window.
+    pub fn pill_exclude_from_capture(w: &WebviewWindow) -> Option<bool> {
         match w.hwnd() {
-            Ok(h) => sr_win::exclude_from_capture(h.0 as isize),
+            Ok(h) => Some(sr_win::exclude_from_capture(h.0 as isize)),
             Err(e) => {
                 log::warn!("indicator: no HWND, no pill: {e}");
-                false
+                None
             }
         }
+    }
+
+    /// Moves the window's top-left corner to `(x, y)`: physical pixels of
+    /// the virtual screen. `scale` (the target display's) is not needed here.
+    pub fn move_window(w: &WebviewWindow, x: i32, y: i32, _scale: f64) {
+        let _ = w.set_position(PhysicalPosition::new(x, y));
+    }
+
+    /// Sizes the window to `width`×`height` physical pixels.
+    pub fn resize_window(w: &WebviewWindow, width: u32, height: u32, _scale: f64) {
+        let _ = w.set_size(PhysicalSize::new(width, height));
     }
 
     /// Shows the window on top without activating it. Tauri's `show()` uses
@@ -131,7 +142,7 @@ mod imp {
     use sr_core::i18n::tr;
     use sr_core::{CaptureSource, MonitorInfo};
     use std::path::{Path, PathBuf};
-    use tauri::WebviewWindow;
+    use tauri::{LogicalPosition, LogicalSize, WebviewWindow};
 
     pub use sr_mac::{
         create_encoder, device_of_window, open_folder, play, primary_work_area, reveal_file,
@@ -166,9 +177,30 @@ mod imp {
     }
 
     /// Keeps the pill out of other apps' screen recordings
-    /// (`NSWindowSharingNone`). Main thread.
-    pub fn pill_exclude_from_capture(w: &WebviewWindow) -> bool {
-        with_ns_window(w, |win| win.setSharingType(NSWindowSharingType::None)).is_some()
+    /// (`NSWindowSharingNone`). `None` (already logged) off the main thread or
+    /// without a native window. Main thread.
+    pub fn pill_exclude_from_capture(w: &WebviewWindow) -> Option<bool> {
+        with_ns_window(w, |win| win.setSharingType(NSWindowSharingType::None)).map(|_| true)
+    }
+
+    /// Moves the window's top-left corner to `(x, y)`, given in the pixels
+    /// `sr-mac` reports: points times the target display's `scale`. AppKit
+    /// places windows in points, and tao would divide physical pixels by the
+    /// scale of the display the window is on *now*, which puts it off-screen
+    /// when the displays' scales differ, so the position goes in as points.
+    pub fn move_window(w: &WebviewWindow, x: i32, y: i32, scale: f64) {
+        let s = scale.max(f64::EPSILON);
+        let _ = w.set_position(LogicalPosition::new(f64::from(x) / s, f64::from(y) / s));
+    }
+
+    /// Sizes the window to `width`×`height` pixels of a display with `scale`,
+    /// passed as points for the same reason as in [`move_window`].
+    pub fn resize_window(w: &WebviewWindow, width: u32, height: u32, scale: f64) {
+        let s = scale.max(f64::EPSILON);
+        let _ = w.set_size(LogicalSize::new(
+            f64::from(width) / s,
+            f64::from(height) / s,
+        ));
     }
 
     /// Shows the pill above other windows, on every Space and next to

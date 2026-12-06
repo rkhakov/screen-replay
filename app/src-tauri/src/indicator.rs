@@ -3,9 +3,9 @@
 //! sounds — for engine state changes and notices.
 use crate::indication::{self, Action, Phase, SoundKind};
 use crate::platform::{
-    self, device_of_window, pill_exclude_from_capture, pill_hide, pill_show_inactive,
-    primary_work_area, scale_of_device, work_area_of_device, PlatformNotifier, Sound,
-    WindowSystemImpl,
+    self, device_of_window, move_window, pill_exclude_from_capture, pill_hide, pill_show_inactive,
+    primary_work_area, resize_window, scale_of_device, work_area_of_device, PlatformNotifier,
+    Sound, WindowSystemImpl,
 };
 use crate::state::lock;
 use serde::Serialize;
@@ -15,9 +15,7 @@ use sr_core::{
 };
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
-};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const INDICATOR_WINDOW: &str = "indicator";
 /// Event to the pill page: [`ShowEvent`].
@@ -166,10 +164,14 @@ pub fn create(app: &AppHandle) {
     if visible_for_test() {
         log::warn!("indicator: SR_PILL_VISIBLE_FOR_TEST=1, the pill is NOT excluded from capture");
         lock(&app.state::<Pill>().0).available = true;
-    } else if pill_exclude_from_capture(&win) {
-        lock(&app.state::<Pill>().0).available = true;
     } else {
-        log::warn!("indicator cannot be excluded from capture, the pill is disabled");
+        match pill_exclude_from_capture(&win) {
+            Some(true) => lock(&app.state::<Pill>().0).available = true,
+            Some(false) => {
+                log::warn!("indicator cannot be excluded from capture, the pill is disabled")
+            }
+            None => {}
+        }
     }
 }
 
@@ -383,9 +385,9 @@ fn place(app: &AppHandle, win: &tauri::WebviewWindow) {
     let (x, y) = indication::pill_position(work, s.indication.overlay_corner, w, h, margin);
     // Moving onto a monitor with another DPI may rescale the window, so the
     // size is set once it is there, then the position again.
-    let _ = win.set_position(PhysicalPosition::new(x, y));
-    let _ = win.set_size(PhysicalSize::new(w, h));
-    let _ = win.set_position(PhysicalPosition::new(x, y));
+    move_window(win, x, y, scale);
+    resize_window(win, w, h, scale);
+    move_window(win, x, y, scale);
 }
 
 /// What the active preset records.
