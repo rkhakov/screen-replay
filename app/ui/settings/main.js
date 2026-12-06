@@ -30,6 +30,15 @@ const Main = (() => {
     setRecording(rec);
   }
 
+  /** Shows the permission banner only when the OS denies screen recording. */
+  async function refreshPermission() {
+    try {
+      $('perm-banner').hidden = await invoke('get_capture_permission');
+    } catch (e) {
+      console.error('get_capture_permission failed', e);
+    }
+  }
+
   /**
    * Disables what cannot change during a recording and says why. `rec`
    * false restores the own titles (before they are translated again).
@@ -116,6 +125,12 @@ const Main = (() => {
     Fields.init();
     Presets.init();
     $('status').addEventListener('click', () => Nav.showFirstError());
+    $('perm-open').addEventListener('click', () => {
+      invoke('open_capture_settings')
+        .then(() => { $('perm-err').textContent = ''; })
+        .catch((e) => { $('perm-err').textContent = String(e); });
+    });
+    $('perm-restart').addEventListener('click', () => invoke('restart_app'));
 
     listen('rec-state', (e) => setRecording(Boolean(e.payload)));
     listen('active-preset', (e) => {
@@ -134,9 +149,11 @@ const Main = (() => {
       Editor.close();
       await Autosave.flush();
       loadAll().catch(showError);
+      refreshPermission();
     });
 
     loadAll().catch(showError);
+    refreshPermission();
   }
 
   return { init, applyLock };

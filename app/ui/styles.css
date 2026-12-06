@@ -291,6 +291,7 @@ h1, h2, p { margin: 0; }
   background: var(--info-bg);
 }
 .infobar b { font-weight: 600; }
+.infobar-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .infobar-note { display: block; color: var(--fg2); }
 .rec-dot {
   flex: none;

@@ -441,6 +441,25 @@ pub fn open_log_folder(state: State<'_, AppState>) -> Result<(), String> {
     opened.map_err(|e| tr_args("error.open_explorer", &[("error", &e.to_string())]))
 }
 
+/// Whether the OS lets the app record the screen (always true on Windows).
+#[tauri::command]
+pub fn get_capture_permission() -> bool {
+    platform::screen_capture_allowed()
+}
+
+/// Opens the system pane where the screen recording permission is granted.
+#[tauri::command]
+pub fn open_capture_settings() -> Result<(), String> {
+    platform::open_privacy_settings()
+        .map_err(|e| tr_args("error.open_settings", &[("error", &e.to_string())]))
+}
+
+/// Restarts the app: a granted permission applies only to a new process.
+#[tauri::command]
+pub fn restart_app(app: AppHandle) {
+    app.restart();
+}
+
 /// The log lives next to the settings file.
 fn log_dir(state: &AppState) -> Option<PathBuf> {
     state.settings_path.parent().map(PathBuf::from)
@@ -640,6 +659,12 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::AtomicBool;
     use std::sync::{mpsc, Arc, Mutex};
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn capture_permission_true_off_macos() {
+        assert!(get_capture_permission());
+    }
 
     fn ui_indication() -> Indication {
         Indication {

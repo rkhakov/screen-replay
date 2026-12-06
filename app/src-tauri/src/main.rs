@@ -55,6 +55,9 @@ fn main() {
             commands::save_settings,
             commands::save_ui_settings,
             commands::get_log_path,
+            commands::get_capture_permission,
+            commands::open_capture_settings,
+            commands::restart_app,
             commands::open_log_folder,
             commands::list_windows,
             commands::window_thumbnail,
@@ -184,6 +187,11 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
     // The config holds the English title; this one follows the language.
     commands::set_window_titles(app);
+
+    // Once per start: the system prompt appears only when it was not decided.
+    if !platform::screen_capture_allowed() {
+        platform::request_screen_capture();
+    }
 
     tray::create(app)?;
     apply_autostart(app, settings.autostart);

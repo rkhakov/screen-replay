@@ -75,15 +75,12 @@ mod imp {
     }
 
     /// Windows needs no permission to record the screen.
-    #[allow(dead_code)] // used by the permission banner (macOS support, Task 8)
     pub fn screen_capture_allowed() -> bool {
         true
     }
 
-    #[allow(dead_code)] // used at setup (macOS support, Task 8)
     pub fn request_screen_capture() {}
 
-    #[allow(dead_code)] // used by the permission banner (macOS support, Task 8)
     pub fn open_privacy_settings() -> io::Result<()> {
         Ok(())
     }
