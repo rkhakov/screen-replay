@@ -24,13 +24,14 @@ Screen Replay does not record audio.
 **Windows**
 
 - Windows 10 (version 2004 or later) or Windows 11. Windows Graphics Capture is required; the recording pill relies on a capture-exclusion flag that Windows 10 supports from version 2004.
-- To build from source: the Rust toolchain (stable, MSVC) with the Visual Studio C++ build tools, and the Tauri CLI (`cargo install tauri-cli --version "^2" --locked`).
+- To build from source: the Rust toolchain (stable, MSVC) with the Visual Studio C++ build tools, and the Tauri CLI (`cargo install tauri-cli --version "^2" --locked`; release builds use 2.13.0).
 
 **macOS**
 
 - macOS 14 (Sonoma) or later, on Apple Silicon or Intel. The window picker previews need `SCScreenshotManager`, which arrived in macOS 14.
 - The Screen Recording permission (see "For friends" below). Screen Replay runs as a menu-bar app with no Dock icon.
-- To build from source: the Rust toolchain (stable) installed with `rustup`, the Xcode Command Line Tools (`xcode-select --install`), and the Tauri CLI (`cargo install tauri-cli --version "^2" --locked`). Full Xcode is not needed.
+- Window presets see the windows of the current Space only. A window on another Space, or an app in full screen, counts as minimized (or as not found) until you switch to its Space.
+- To build from source: the Rust toolchain (stable) installed with `rustup`, the Xcode Command Line Tools (`xcode-select --install`), and the Tauri CLI (`cargo install tauri-cli --version "^2" --locked`; release builds use 2.13.0). Full Xcode is not needed.
 
 ## Build and run
 
@@ -105,14 +106,16 @@ Please also keep `cargo fmt --all` and `cargo clippy --workspace --all-targets` 
 
 ## Releases
 
-Installers are built only for releases. To publish one, set `version` in `app/src-tauri/tauri.conf.json`, commit it, then push a matching tag:
+Installers are built only for releases. To publish one, set the same `version` in `app/src-tauri/tauri.conf.json` and `app/src-tauri/Cargo.toml`, commit both together with the updated `Cargo.lock`, then push a matching tag:
 
 ```
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-`.github/workflows/release.yml` runs the checks and tests again, builds the Windows installer (`*_x64-setup.exe`) and the universal macOS `.dmg` (Apple Silicon and Intel), and publishes both as a GitHub Release. Friends download them from the repository's Releases page. The workflow stops if the tag does not match the version.
+`.github/workflows/release.yml` runs the checks and tests again, builds the Windows installer (`*_x64-setup.exe`) and the universal macOS `.dmg` (Apple Silicon and Intel), and publishes both as a GitHub Release. Friends download them from the repository's Releases page. The workflow stops if the tag does not match the version in `tauri.conf.json` and `app/src-tauri/Cargo.toml`. In the file names spaces become dashes, e.g. `Screen-Replay_0.1.0_x64-setup.exe`.
+
+To try the build without publishing, run the workflow by hand (Actions → Release → Run workflow): it builds both installers and keeps them as workflow artifacts. Re-running a tag's workflow replaces the files of the existing release.
 
 ## Project layout
 
