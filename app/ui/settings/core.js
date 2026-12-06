@@ -96,8 +96,15 @@ function describeTarget(target) {
   return '';
 }
 
+// Modifier spellings the hotkey plugin treats as the same key.
+const MOD_ALIASES = { cmd: 'super', command: 'super', option: 'alt', control: 'ctrl' };
+
+function normKeys(k) {
+  return k.trim().toLowerCase().split('+').map((p) => MOD_ALIASES[p] || p).join('+');
+}
+
 function sameKeys(a, b) {
-  return a.trim().toLowerCase() === b.trim().toLowerCase();
+  return normKeys(a) === normKeys(b);
 }
 
 /** Non-negative integer typed in an input, or null. */
