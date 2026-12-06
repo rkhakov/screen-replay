@@ -27,6 +27,9 @@ pub enum Notice {
     NoPresets,
     /// Hotkeys that could not be registered, joined with ", ".
     HotkeyBusy(String),
+    RecordingStarted,
+    /// Stopped; the post-roll still has this many seconds to go.
+    Finishing(u32),
 }
 
 impl Notice {
@@ -56,7 +59,20 @@ impl Notice {
             Notice::MonitorUnavailable(n) => format!("Монитор пресета «{n}» недоступен"),
             Notice::NoPresets => "Нет активного пресета — создайте его в настройках".into(),
             Notice::HotkeyBusy(keys) => format!("Хоткей занят: {keys}"),
+            Notice::RecordingStarted => "Запись началась".into(),
+            Notice::Finishing(n) => format!("Остановлено — дописываю ещё {n} с"),
         }
+    }
+
+    /// Errors are always shown, whatever the notification toggles say.
+    pub fn is_error(&self) -> bool {
+        matches!(
+            self,
+            Notice::SaveFailed(_)
+                | Notice::RecordingInterrupted(_)
+                | Notice::NoFrames
+                | Notice::EncoderFailed
+        )
     }
 
     /// Path to open when the user clicks the notification.
@@ -149,6 +165,45 @@ mod tests {
             Notice::HotkeyBusy("Ctrl+Shift+F9, Ctrl+Shift+F11".into()).text(),
             "Хоткей занят: Ctrl+Shift+F9, Ctrl+Shift+F11"
         );
+    }
+
+    #[test]
+    fn notice_texts_new() {
+        assert_eq!(Notice::RecordingStarted.text(), "Запись началась");
+        assert_eq!(
+            Notice::Finishing(5).text(),
+            "Остановлено — дописываю ещё 5 с"
+        );
+    }
+
+    #[test]
+    fn is_error_classification() {
+        let p = || PathBuf::from("C:/v/a.mp4");
+        let errors = [
+            Notice::SaveFailed("x".into()),
+            Notice::RecordingInterrupted(p()),
+            Notice::NoFrames,
+            Notice::EncoderFailed,
+        ];
+        let others = [
+            Notice::PresetNotFound("x".into()),
+            Notice::PresetFound("x".into()),
+            Notice::PresetSwitched("x".into()),
+            Notice::SwitchBlocked,
+            Notice::Minimized,
+            Notice::WindowClosed("x".into()),
+            Notice::ResizeRestart,
+            Notice::Saved(p()),
+            Notice::EncoderUnavailable,
+            Notice::MonitorChanged("x".into()),
+            Notice::MonitorUnavailable("x".into()),
+            Notice::NoPresets,
+            Notice::HotkeyBusy("x".into()),
+            Notice::RecordingStarted,
+            Notice::Finishing(3),
+        ];
+        assert!(errors.iter().all(Notice::is_error));
+        assert!(others.iter().all(|n| !n.is_error()));
     }
 
     #[test]

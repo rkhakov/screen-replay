@@ -57,6 +57,50 @@ impl Default for Hotkeys {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Corner {
+    TopLeft,
+    #[default]
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// How the app tells the user that recording is happening.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Indication {
+    pub overlay: bool,
+    pub overlay_corner: Corner,
+    pub notify_start: bool,
+    pub notify_stop: bool,
+    pub notify_saved: bool,
+    pub sounds: bool,
+}
+
+impl Default for Indication {
+    fn default() -> Self {
+        Self {
+            overlay: true,
+            overlay_corner: Corner::TopRight,
+            notify_start: true,
+            notify_stop: true,
+            notify_saved: true,
+            sounds: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SettingsError {
     #[error("Запас «до» должен быть от 0 до 300 секунд")]
@@ -83,6 +127,8 @@ pub struct Settings {
     pub autostart: bool,
     pub presets: Vec<Preset>,
     pub active_preset: Option<PresetId>,
+    pub indication: Indication,
+    pub theme: Theme,
 }
 
 impl Default for Settings {
@@ -101,6 +147,8 @@ impl Default for Settings {
             autostart: false,
             presets: Vec::new(),
             active_preset: None,
+            indication: Indication::default(),
+            theme: Theme::default(),
         }
     }
 }
@@ -382,6 +430,46 @@ mod tests {
         s.active_preset = None;
         assert_eq!(s.next_preset_id(), Some(a.id));
         assert!(s.active().is_none());
+    }
+
+    #[test]
+    fn old_settings_json_gets_indication_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"fps": 45}"#).unwrap();
+        assert_eq!(s.theme, Theme::System);
+        assert_eq!(
+            s.indication,
+            Indication {
+                overlay: true,
+                overlay_corner: Corner::TopRight,
+                notify_start: true,
+                notify_stop: true,
+                notify_saved: true,
+                sounds: false,
+            }
+        );
+    }
+
+    #[test]
+    fn indication_roundtrip() {
+        let s = Settings {
+            theme: Theme::Dark,
+            indication: Indication {
+                overlay: false,
+                overlay_corner: Corner::BottomLeft,
+                notify_start: false,
+                notify_stop: true,
+                notify_saved: false,
+                sounds: true,
+            },
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""overlay_corner":"bottom_left""#));
+        assert!(json.contains(r#""theme":"dark""#));
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
+        let i: Indication = serde_json::from_str(r#"{"overlay_corner":"bottom_left"}"#).unwrap();
+        assert_eq!(i.overlay_corner, Corner::BottomLeft);
+        assert!(i.overlay);
     }
 
     #[test]

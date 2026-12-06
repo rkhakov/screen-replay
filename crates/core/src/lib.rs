@@ -28,6 +28,6 @@ pub use platform::{
 pub use recorder::{Input, NoticeKind, Output, RecState, Recorder};
 pub use ringbuffer::RingBuffer;
 pub use settings::{
-    buffer_memory_estimate_bytes, default_bitrate, Hotkeys, Preset, PresetId, PresetTarget, Rect,
-    Settings, SettingsError,
+    buffer_memory_estimate_bytes, default_bitrate, Corner, Hotkeys, Indication, Preset, PresetId,
+    PresetTarget, Rect, Settings, SettingsError, Theme,
 };
