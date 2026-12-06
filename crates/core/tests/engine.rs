@@ -1015,3 +1015,30 @@ fn permission_notice_again_after_success() {
     h.cmd(Command::SettingsChanged(s));
     assert_eq!(denied_count(&h), 2);
 }
+
+#[test]
+fn permission_denied_skips_found_and_lost_notices() {
+    let s = settings(5, 1, vec![screen_preset()]);
+    let mut h = H::with_monitors(s.clone(), vec![], vec![monitor()]);
+    let start = h.notes.all().len();
+    h.cap.lock().unwrap().deny_permission = true;
+    h.cmd(Command::SettingsChanged(s.clone()));
+    h.cmd(Command::SettingsChanged(s));
+    let notes = h.notes.all();
+    assert_eq!(notes[start..], [Notice::CapturePermissionNeeded]);
+    assert_eq!(h.state(), RecState::NoTarget);
+}
+
+#[test]
+fn start_without_permission_says_permission_not_no_frames() {
+    let s = settings(0, 1, vec![screen_preset()]);
+    let mut h = H::with_monitors(s.clone(), vec![], vec![monitor()]);
+    h.cap.lock().unwrap().deny_permission = true;
+    let start = h.notes.all().len();
+    h.cmd(Command::Start);
+    h.cmd(Command::Start);
+    let notes = h.notes.all();
+    assert!(!notes[start..].contains(&Notice::NoFrames), "{notes:?}");
+    assert_eq!(denied_count(&h), 2, "{notes:?}");
+    assert!(!h.cap.lock().unwrap().running);
+}

@@ -94,6 +94,12 @@ pub struct Engine {
     encoder_warned: bool,
     /// CapturePermissionNeeded was shown and no capture has started since.
     permission_notified: bool,
+    /// The capture was refused for lack of permission while feeding the
+    /// current batch: its "found" and "lost" notices are not shown, since the
+    /// permission notice says what is wrong.
+    permission_denied_now: bool,
+    /// CapturePermissionNeeded was shown in the current batch.
+    permission_shown_now: bool,
 }
 
 fn secs(s: u32) -> Duration {
@@ -129,6 +135,8 @@ impl Engine {
             quiet_found: false,
             encoder_warned: false,
             permission_notified: false,
+            permission_denied_now: false,
+            permission_shown_now: false,
         };
         e.activate();
         e
@@ -261,6 +269,8 @@ impl Engine {
             }
         }
         self.feeding = false;
+        self.permission_denied_now = false;
+        self.permission_shown_now = false;
         self.report_state();
     }
 
@@ -294,6 +304,11 @@ impl Engine {
             Output::SwitchToNextPreset => self.switch_preset(),
             Output::Notify(k) => {
                 let n = match k {
+                    NoticeKind::PresetFound | NoticeKind::WindowClosed
+                        if self.permission_denied_now =>
+                    {
+                        return
+                    }
                     NoticeKind::PresetFound if self.quiet_found => return,
                     NoticeKind::PresetFound => Notice::PresetFound(self.preset_name()),
                     NoticeKind::SwitchBlocked => Notice::SwitchBlocked,
@@ -318,6 +333,14 @@ impl Engine {
         match self.file.end() {
             Some(Ok(path)) => self.notify(saved(path)),
             Some(Err(e)) => self.notify(Notice::SaveFailed(e.to_string())),
+            // Refused for lack of permission: say that, not "no frames",
+            // also on later Start presses after the first permission notice.
+            None if nothing_written && self.permission_denied_now => {
+                if !self.permission_shown_now {
+                    self.permission_shown_now = true;
+                    self.notify(Notice::CapturePermissionNeeded);
+                }
+            }
             None if nothing_written => self.notify(Notice::NoFrames),
             None => {}
         }
@@ -345,9 +368,13 @@ impl Engine {
             }
             Err(e) => {
                 log::warn!("capture start failed: {e:#}");
-                if e.chain().any(|c| c.is::<PermissionDenied>()) && !self.permission_notified {
-                    self.permission_notified = true;
-                    self.notify(Notice::CapturePermissionNeeded);
+                if e.chain().any(|c| c.is::<PermissionDenied>()) {
+                    self.permission_denied_now = true;
+                    if !self.permission_notified {
+                        self.permission_notified = true;
+                        self.permission_shown_now = true;
+                        self.notify(Notice::CapturePermissionNeeded);
+                    }
                 }
                 self.lose_target();
             }
