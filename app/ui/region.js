@@ -8,6 +8,7 @@ const { invoke } = window.__TAURI__.core;
 const MIN = 64; // physical pixels
 const DEFAULT_HINT = 'Выделите область мышью. Enter — подтвердить, Esc — отмена';
 const SMALL_HINT = `Слишком маленькая область — нужно не меньше ${MIN}×${MIN}`;
+const ERROR_HINT = 'Не удалось передать область — выделите снова или нажмите Esc';
 
 const sel = document.getElementById('sel');
 const dim = document.getElementById('dim');
@@ -48,7 +49,16 @@ async function finish(r) {
     return;
   }
   finished = true;
-  const ok = await invoke('region_done', { rect: r, dpr: window.devicePixelRatio });
+  let ok = false;
+  try {
+    ok = await invoke('region_done', { rect: r, dpr: window.devicePixelRatio });
+  } catch (err) {
+    // Stay usable: the user can select again or cancel with Esc.
+    console.error('region_done failed', err);
+    finished = false;
+    hint.textContent = ERROR_HINT;
+    return;
+  }
   if (!ok) {
     finished = false;
     hint.textContent = SMALL_HINT;
