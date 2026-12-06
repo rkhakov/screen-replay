@@ -230,8 +230,10 @@ impl SckCapture {
             window,
             size: Mutex::new(SizeState {
                 configured: (width, height),
+                configured_at: Instant::now(),
                 wanted: None,
                 rejected: None,
+                accepted_buffer: None,
             }),
             last_complete: Mutex::new(Instant::now()),
         });
@@ -250,6 +252,7 @@ impl SckCapture {
                 match w {
                     Ok(w) => Some(w),
                     Err(e) => {
+                        shared.done.store(true, Ordering::Release);
                         let _ = stream.stop_capture();
                         return Err(anyhow::anyhow!("capture worker: {e}"));
                     }
@@ -348,7 +351,7 @@ fn spawn_worker(
                 let wanted = lock(&shared.size).wanted.take();
                 if let Some((w, h)) = wanted {
                     match stream.update_configuration(&stream_config(w, h, max_fps, cursor)) {
-                        Ok(()) => lock(&shared.size).configured = (w, h),
+                        Ok(()) => lock(&shared.size).reconfigured((w, h), Instant::now()),
                         Err(e) => {
                             log::warn!("resize capture to {w}x{h}: {e}");
                             lock(&shared.size).rejected = Some((w, h));
@@ -395,23 +398,9 @@ fn window_pixel_size(
         .then_some((w as u32, h as u32))
 }
 
-/// For a window frame of `buffer` size whose window measures `measured`
-/// pixels: the size to reconfigure the stream to (if any), and whether to
-/// deliver the frame. A frame is delivered when it shows the window at its
-/// own size, when the size is unknown, or when that size was `rejected`.
-fn window_frame_plan(
-    measured: Option<(u32, u32)>,
-    buffer: (u32, u32),
-    configured: (u32, u32),
-    rejected: Option<(u32, u32)>,
-) -> (Option<(u32, u32)>, bool) {
-    match measured {
-        Some(m) if Some(m) != rejected => {
-            (resize_to(m, configured), resize_to(m, buffer).is_none())
-        }
-        _ => (None, true),
-    }
-}
+/// How long after a (re)configuration window frames whose size does not
+/// match the window are held back before their size is accepted as is.
+const BUFFER_SETTLE: Duration = Duration::from_millis(400);
 
 /// The size to reconfigure to: `current` if it differs from `configured`
 /// by more than a pixel (rounding) in either dimension.
@@ -531,9 +520,55 @@ struct SizeState {
     configured: (u32, u32),
     /// The window's newest size, if it differs; the worker applies it.
     wanted: Option<(u32, u32)>,
+    /// When the stream was last (re)configured.
+    configured_at: Instant,
     /// A size `update_configuration` refused; frames of the old size are
     /// then delivered as they are.
     rejected: Option<(u32, u32)>,
+    /// A buffer size delivered although it does not match the window: the
+    /// stream kept producing it for [`BUFFER_SETTLE`] after a configuration
+    /// (e.g. ScreenCaptureKit rounded or clamped the requested size).
+    accepted_buffer: Option<(u32, u32)>,
+}
+
+impl SizeState {
+    /// For a window frame of `buffer` size whose window measures `measured`
+    /// pixels, at `now`: records the size to reconfigure to (`wanted`) and
+    /// says whether to deliver the frame. A frame is delivered when it shows
+    /// the window at its own size, when the size is unknown or was
+    /// `rejected`, and when its size was accepted: no reconfiguration is
+    /// pending, yet the stream still gives this size [`BUFFER_SETTLE`] after
+    /// the last configuration.
+    fn plan_frame(
+        &mut self,
+        measured: Option<(u32, u32)>,
+        buffer: (u32, u32),
+        now: Instant,
+    ) -> bool {
+        let Some(m) = measured.filter(|&m| Some(m) != self.rejected) else {
+            self.wanted = None;
+            return true;
+        };
+        self.wanted = resize_to(m, self.configured);
+        if resize_to(m, buffer).is_none() || self.accepted_buffer == Some(buffer) {
+            return true;
+        }
+        if self.wanted.is_none()
+            && now.saturating_duration_since(self.configured_at) >= BUFFER_SETTLE
+        {
+            log::info!("window capture: accepting {buffer:?} frames for a {m:?} window");
+            self.accepted_buffer = Some(buffer);
+            return true;
+        }
+        false
+    }
+
+    /// The stream now produces `size`.
+    fn reconfigured(&mut self, size: (u32, u32), now: Instant) {
+        self.configured = size;
+        self.configured_at = now;
+        self.accepted_buffer = None;
+    }
 }
 
 impl Shared {
@@ -567,10 +602,7 @@ impl Shared {
             ),
             _ => None,
         };
-        let mut size = lock(&self.size);
-        let (wanted, deliver) = window_frame_plan(measured, buffer, size.configured, size.rejected);
-        size.wanted = wanted;
-        deliver
+        lock(&self.size).plan_frame(measured, buffer, Instant::now())
     }
 
     fn on_frame(&self, sample: &CMSampleBuffer) {
@@ -768,30 +800,57 @@ mod tests {
         assert_eq!(resize_to((1600, 900), (1600, 1200)), Some((1600, 900)));
     }
 
+    fn size_state(configured: (u32, u32), at: Instant) -> SizeState {
+        SizeState {
+            configured,
+            configured_at: at,
+            wanted: None,
+            rejected: None,
+            accepted_buffer: None,
+        }
+    }
+
     #[test]
     fn stale_window_frames_wait_for_the_reconfiguration() {
-        let plan = window_frame_plan;
+        let t0 = Instant::now();
+        let ms = |v: u64| t0 + Duration::from_millis(v);
         // Started at the window frame's size (804), but the content is 800:
         // reconfigure, and hold frames back so the engine never sees 804.
-        assert_eq!(
-            plan(Some((800, 664)), (804, 664), (804, 664), None),
-            (Some((800, 664)), false)
-        );
+        let mut s = size_state((804, 664), t0);
+        assert!(!s.plan_frame(Some((800, 664)), (804, 664), ms(10)));
+        assert_eq!(s.wanted, Some((800, 664)));
+        // Still pending long after start: held, not accepted.
+        assert!(!s.plan_frame(Some((800, 664)), (804, 664), ms(1000)));
         // Reconfigured; a queued old-size frame is still held back.
-        assert_eq!(
-            plan(Some((800, 664)), (804, 664), (800, 664), None),
-            (None, false)
-        );
-        assert_eq!(
-            plan(Some((800, 664)), (800, 664), (800, 664), None),
-            (None, true)
-        );
-        // Unknown window size, or a size the stream refused: frames flow.
-        assert_eq!(plan(None, (804, 664), (804, 664), None), (None, true));
-        assert_eq!(
-            plan(Some((800, 664)), (804, 664), (804, 664), Some((800, 664))),
-            (None, true)
-        );
+        s.reconfigured((800, 664), ms(1000));
+        assert!(!s.plan_frame(Some((800, 664)), (804, 664), ms(1010)));
+        assert_eq!(s.wanted, None);
+        assert!(s.plan_frame(Some((800, 664)), (800, 664), ms(1020)));
+        // Unknown window size: frames flow.
+        assert!(s.plan_frame(None, (804, 664), ms(1030)));
+        // A size the stream refused: frames of the old size flow.
+        let mut s = size_state((804, 664), t0);
+        s.rejected = Some((800, 664));
+        assert!(s.plan_frame(Some((800, 664)), (804, 664), ms(10)));
+        assert_eq!(s.wanted, None);
+    }
+
+    #[test]
+    fn mismatched_buffers_are_accepted_after_settling() {
+        let t0 = Instant::now();
+        let ms = |v: u64| t0 + Duration::from_millis(v);
+        // Configured to 801 wide, but the stream gives 800-wide buffers.
+        let mut s = size_state((801, 600), t0);
+        assert!(!s.plan_frame(Some((801, 600)), (798, 600), ms(100)));
+        assert!(!s.plan_frame(Some((801, 600)), (798, 600), ms(399)));
+        assert!(s.plan_frame(Some((801, 600)), (798, 600), ms(400)));
+        assert_eq!(s.accepted_buffer, Some((798, 600)));
+        // Later frames of that size pass at once.
+        assert!(s.plan_frame(Some((801, 600)), (798, 600), ms(410)));
+        // A new configuration forgets the accepted size.
+        s.reconfigured((1201, 900), ms(500));
+        assert_eq!(s.accepted_buffer, None);
+        assert!(!s.plan_frame(Some((1201, 900)), (798, 600), ms(510)));
     }
 
     #[test]
