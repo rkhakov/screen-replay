@@ -145,7 +145,7 @@ pub fn create(app: &AppHandle) {
         INDICATOR_WINDOW,
         WebviewUrl::App("indicator.html".into()),
     )
-    .title("Screen Record — индикатор")
+    .title("Backreel — индикатор")
     .inner_size(PILL_W, PILL_H)
     .transparent(true)
     .decorations(false)

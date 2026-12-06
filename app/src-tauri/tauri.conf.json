@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Screen Record",
+  "productName": "Backreel",
   "version": "0.1.0",
   "identifier": "com.screenrecord.app",
   "build": {
@@ -11,7 +11,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "Screen Record — настройки",
+        "title": "Backreel — настройки",
         "width": 900,
         "height": 640,
         "minWidth": 760,

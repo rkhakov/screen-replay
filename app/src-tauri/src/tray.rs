@@ -69,7 +69,7 @@ pub fn model(s: &Settings, state: RecState) -> MenuModel {
 /// Creates the tray icon (once, at startup) with the current menu.
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("Screen Record")
+        .tooltip("Backreel")
         .show_menu_on_left_click(true)
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()));
     if let Some(icon) = app.default_window_icon() {
