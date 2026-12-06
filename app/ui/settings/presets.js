@@ -142,6 +142,7 @@ const Editor = (() => {
     kind: null,     // 'window' | 'monitor' | 'region'
     preset: null,   // preset being edited, or null for a new one
     exe: '',
+    chosenId: null, // id of the window card picked in this editor
     rect: null,
     autoName: true, // the name follows the selection until typed in
   };
@@ -157,6 +158,7 @@ const Editor = (() => {
     state.kind = kind;
     state.preset = preset || null;
     state.exe = '';
+    state.chosenId = null;
     state.rect = null;
     state.autoName = !preset;
     $('ed-title').textContent = TITLES[kind][preset ? 1 : 0];
@@ -233,43 +235,77 @@ const Editor = (() => {
   // newer «Обновить», or the editor closed) are dropped.
   let listGen = 0;
   const SHOTS_IN_FLIGHT = 3;
+  let shotsInFlight = 0; // across generations: stale requests still count
+  let shotQueue = [];    // cards of the current generation still to fetch
+
+  // Starts snapshot requests, in list order, while fewer than
+  // SHOTS_IN_FLIGHT are running.
+  function pumpShots() {
+    while (shotsInFlight < SHOTS_IN_FLIGHT && shotQueue.length) {
+      const { w, li, gen } = shotQueue.shift();
+      shotsInFlight++;
+      invoke('window_thumbnail', { id: w.id })
+        .catch((err) => {
+          console.warn(err);
+          return null; // keep the placeholder; the card stays selectable
+        })
+        .then((shot) => {
+          if (gen === listGen) showShot(li, shot);
+        })
+        .finally(() => {
+          shotsInFlight--;
+          pumpShots();
+        });
+    }
+  }
 
   async function loadWindowList() {
     const gen = ++listGen;
+    shotQueue = [];
     const list = $('ed-window-list');
     list.textContent = '';
     const windows = await invoke('list_windows');
     if (gen !== listGen) return;
-    if (!windows.length) list.append(el('li', 'none', 'Нет открытых окон'));
-    const cards = windows.map((w) => {
-      const li = windowCard(w, list);
+    if (!windows.length) {
+      const none = el('li', 'none', 'Нет открытых окон');
+      none.setAttribute('role', 'presentation');
+      list.append(none);
+    }
+    const selectedId = selectedWindowId(windows);
+    shotQueue = windows.map((w) => {
+      const li = windowCard(w, list, w.id === selectedId);
       list.append(li);
-      return { w, li };
+      return { w, li, gen };
     });
-    // At most SHOTS_IN_FLIGHT snapshot requests at a time, in list order.
-    let next = 0;
-    const worker = async () => {
-      while (next < cards.length && gen === listGen) {
-        const { w, li } = cards[next++];
-        let shot = null;
-        try {
-          shot = await invoke('window_thumbnail', { id: w.id });
-        } catch {
-          shot = null; // keep the placeholder; the card stays selectable
-        }
-        if (gen !== listGen) return;
-        showShot(li, shot);
-      }
-    };
-    for (let i = 0; i < SHOTS_IN_FLIGHT; i++) worker();
+    const selected = list.querySelector('.selected');
+    if (selected) selected.scrollIntoView({ block: 'nearest' });
+    pumpShots();
+  }
+
+  // The card to highlight: the window chosen in this editor, else (an
+  // existing preset just opened) the one window the preset matches now —
+  // exe equal and title containing «Часть заголовка», case-insensitive,
+  // as the matcher does. None when it is gone or not unique.
+  function selectedWindowId(windows) {
+    if (state.chosenId !== null) {
+      return windows.some((w) => w.id === state.chosenId) ? state.chosenId : null;
+    }
+    if (!state.exe) return null;
+    const exe = state.exe.toLowerCase();
+    const part = $('ed-title-part').value.toLowerCase();
+    const found = windows.filter(
+      (w) => w.exe_name.toLowerCase() === exe && w.title.toLowerCase().includes(part),
+    );
+    return found.length === 1 ? found[0].id : null;
   }
 
   function dropWindowList() {
     listGen++;
+    shotQueue = [];
     $('ed-window-list').textContent = ''; // snapshots live only while shown
   }
 
-  function windowCard(w, list) {
+  function windowCard(w, list, selected) {
     const li = el('li', 'win-card');
     li.tabIndex = 0;
     li.setAttribute('role', 'option');
@@ -279,7 +315,6 @@ const Editor = (() => {
     const cap = el('div', 'cap');
     cap.append(icon('window', 'app-ic'), el('span', 'exe', w.exe_name), el('span', 'title', w.title));
     li.append(thumb, cap);
-    const selected = Boolean(state.exe) && w.exe_name === state.exe;
     li.classList.toggle('selected', selected);
     li.setAttribute('aria-selected', String(selected));
     const choose = () => {
@@ -289,6 +324,7 @@ const Editor = (() => {
       });
       li.classList.add('selected');
       li.setAttribute('aria-selected', 'true');
+      state.chosenId = w.id;
       state.exe = w.exe_name;
       $('ed-exe').value = w.exe_name;
       $('ed-title-part').value = w.suggested_title;

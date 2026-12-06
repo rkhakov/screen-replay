@@ -83,6 +83,16 @@ impl Helper {
                 .expect("spawn test_window"),
         )
     }
+
+    /// A helper whose window stops pumping messages after half a second.
+    pub fn spawn_hanging(title: &str) -> Helper {
+        Helper(
+            Command::new(helper_exe())
+                .args([title, "--hang"])
+                .spawn()
+                .expect("spawn test_window --hang"),
+        )
+    }
 }
 
 impl Drop for Helper {

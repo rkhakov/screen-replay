@@ -88,6 +88,9 @@ const Main = (() => {
         Presets.render();
       }
     });
+    // Closing the window only hides it; the editor (and its window
+    // snapshots) must not stay alive behind it.
+    listen('settings-hidden', () => Editor.close());
     listen('settings-shown', async () => {
       Editor.close();
       await Autosave.flush();

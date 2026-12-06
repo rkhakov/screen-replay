@@ -10,9 +10,9 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DrawIconEx, GetClassLongPtrW, GetWindowRect, IsIconic, IsWindow, SendMessageTimeoutW,
-    DI_NORMAL, GCLP_HICON, GCLP_HICONSM, HICON, ICON_BIG, ICON_SMALL, ICON_SMALL2,
-    PW_RENDERFULLCONTENT, SMTO_ABORTIFHUNG, WM_GETICON,
+    DrawIconEx, GetClassLongPtrW, GetWindowRect, IsHungAppWindow, IsIconic, IsWindow,
+    SendMessageTimeoutW, DI_NORMAL, GCLP_HICON, GCLP_HICONSM, HICON, ICON_BIG, ICON_SMALL,
+    ICON_SMALL2, PW_RENDERFULLCONTENT, SMTO_ABORTIFHUNG, WM_GETICON,
 };
 
 /// Bounding box of a window snapshot, physical px.
@@ -25,7 +25,7 @@ const ICON_TIMEOUT_MS: u32 = 100;
 /// Snapshot and icon of a window, both PNG.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowThumbnail {
-    /// Window contents fitted into 320×200; `None` when minimized, the
+    /// Window contents fitted into 320×200; `None` when minimized, hung, the
     /// snapshot failed or came out all black.
     pub image_png: Option<Vec<u8>>,
     /// 32×32 icon with alpha; `None` when the window has no icon.
@@ -259,8 +259,12 @@ fn render_icon(icon: HICON) -> Option<Vec<u8>> {
 }
 
 /// The window contents (without the invisible resize border) fitted into
-/// 320×200, opaque; `None` on failure or an all-black result.
+/// 320×200, opaque; `None` on failure or an all-black result, and for a hung
+/// window (`PrintWindow` would wait on it).
 fn snapshot(hwnd: HWND) -> Option<Vec<u8>> {
+    if unsafe { IsHungAppWindow(hwnd) }.as_bool() {
+        return None;
+    }
     let mut window = RECT::default();
     unsafe { GetWindowRect(hwnd, &mut window) }.ok()?;
     let (ww, wh) = (window.right - window.left, window.bottom - window.top);

@@ -28,6 +28,9 @@ pub const EV_REC_STATE: &str = "rec-state";
 pub const EV_ACTIVE_PRESET: &str = "active-preset";
 /// Event: the settings window was opened (the page reloads its data).
 pub const EV_WINDOW_SHOWN: &str = "settings-shown";
+/// Event: the settings window was closed (hidden); the page closes the
+/// preset editor so window snapshots do not stay in memory.
+pub const EV_WINDOW_HIDDEN: &str = "settings-hidden";
 
 const RECORDING_MSG: &str = "Нельзя менять настройки во время записи";
 /// Smallest region side, physical pixels (minimum output frame).
@@ -386,8 +389,10 @@ pub async fn window_thumbnail(id: isize) -> Option<ThumbnailEntry> {
         })
     })
     .await
-    .ok()
-    .flatten()
+    .unwrap_or_else(|e| {
+        log::warn!("window_thumbnail task failed: {e}");
+        None
+    })
 }
 
 fn png_data_url(png: &[u8]) -> String {

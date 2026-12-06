@@ -80,6 +80,7 @@ fn main() {
             WindowEvent::CloseRequested { api, .. } if window.label() == MAIN_WINDOW => {
                 api.prevent_close();
                 let _ = window.hide();
+                let _ = window.emit(commands::EV_WINDOW_HIDDEN, ());
             }
             WindowEvent::Destroyed if window.label() == commands::REGION_WINDOW => {
                 commands::region_closed(window.app_handle())
