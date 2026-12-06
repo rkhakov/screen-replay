@@ -134,15 +134,13 @@ mod imp {
         NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior, NSWindowSharingType,
     };
     use sr_core::i18n::tr;
-    use sr_core::{
-        CaptureSource, EncoderParams, MonitorInfo, Notice, Notifier, VideoEncoder, WindowId,
-    };
+    use sr_core::{CaptureSource, MonitorInfo, Notice, Notifier, WindowId};
     use std::path::{Path, PathBuf};
     use tauri::WebviewWindow;
 
     pub use sr_mac::{
-        device_of_window, open_folder, play, primary_work_area, reveal_file, scale_of_device,
-        work_area_of_device, Sound,
+        create_encoder, device_of_window, open_folder, play, primary_work_area, reveal_file,
+        scale_of_device, work_area_of_device, Sound,
     };
     #[allow(unused_imports)] // used by the permission flow (macOS support, Task 8)
     pub use sr_mac::{open_privacy_settings, request_screen_capture, screen_capture_allowed};
@@ -152,11 +150,6 @@ mod imp {
 
     pub fn new_capture(fps: u32) -> Box<dyn CaptureSource> {
         Box::new(sr_mac::SckCapture::new(fps))
-    }
-
-    /// Until the VideoToolbox encoder lands: always fails.
-    pub fn create_encoder(_p: &EncoderParams) -> anyhow::Result<Box<dyn VideoEncoder>> {
-        Err(anyhow!("encoder not implemented yet"))
     }
 
     /// No window watcher yet, so no handle can exist.
