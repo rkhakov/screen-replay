@@ -902,3 +902,19 @@ fn encoder_create_failure_fails_waiting_recording() {
     assert_eq!(h.state(), RecState::Ready);
     assert!(h.files.paths().is_empty());
 }
+
+#[test]
+fn idle_without_pipeline_waits_poll_interval() {
+    let mut h = H::new(
+        settings(0, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    assert!(!h.capturing());
+    assert_eq!(h.eng.wait_time(h.now), Duration::from_millis(250));
+    h.cmd(Command::Start);
+    h.run(0.5);
+    assert!(
+        h.eng.wait_time(h.now) <= Duration::from_millis(100),
+        "fps 10 while capturing"
+    );
+}

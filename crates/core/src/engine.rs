@@ -214,10 +214,14 @@ impl Engine {
     }
 
     /// How long the engine thread may wait for commands before the next `tick`:
-    /// until the next paced frame is due, at most one frame period.
-    fn wait_time(&self, now: Duration) -> Duration {
+    /// until the next paced frame is due, at most one frame period; without a
+    /// running capture only the window checks are due, every [`POLL_INTERVAL`].
+    pub fn wait_time(&self, now: Duration) -> Duration {
+        let Some(p) = self.pipeline.as_ref() else {
+            return POLL_INTERVAL;
+        };
         let period = Duration::from_secs(1) / self.settings.fps.max(1);
-        match self.pipeline.as_ref().and_then(Pipeline::next_due) {
+        match p.next_due() {
             Some(due) => due.saturating_sub(now).min(period),
             None => period,
         }
