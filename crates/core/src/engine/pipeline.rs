@@ -13,6 +13,9 @@ use std::time::Duration;
 const KEYFRAME_INTERVAL: Duration = Duration::from_secs(1);
 /// A new source size must persist this long before the buffer is restarted.
 const RESIZE_SETTLE: Duration = Duration::from_secs(2);
+/// After a failed encoder creation, frames of the same output size are
+/// dropped this long before the next attempt.
+const ENCODER_RETRY: Duration = Duration::from_secs(3);
 
 /// Encoder + pacer for one fixed output size; created from the first frame after (re)start.
 struct Stream {
@@ -39,6 +42,8 @@ pub(super) struct Pipeline {
     /// Source size differing from the fixed one, and since when.
     resize_pending: Option<((u32, u32), Duration)>,
     resize_reported: bool,
+    /// After a failed encoder creation: no retry before this time for this output size.
+    create_failed: Option<(Duration, (u32, u32))>,
 }
 
 impl Pipeline {
@@ -86,6 +91,7 @@ impl Pipeline {
             stream: None,
             resize_pending: None,
             resize_reported: false,
+            create_failed: None,
         })
     }
 
@@ -106,6 +112,15 @@ impl Pipeline {
         self.resize_reported = false;
     }
 
+    /// Whether an encoder is running.
+    pub(super) fn has_stream(&self) -> bool {
+        self.stream.is_some()
+    }
+
+    /// Converts and queues a frame, creating the encoder first if there is
+    /// none. Errors only when the encoder cannot be created; a further
+    /// attempt for the same output size is made no sooner than
+    /// [`ENCODER_RETRY`] later (frames until then are dropped).
     pub(super) fn on_frame(
         &mut self,
         frame: BgraFrame,
@@ -119,13 +134,27 @@ impl Pipeline {
         let src = (frame.width, frame.height);
         if self.stream.is_none() {
             let out = output_size(src.0, src.1);
-            let encoder = encoders(&EncoderParams {
+            if self
+                .create_failed
+                .is_some_and(|(retry_at, size)| size == out && now < retry_at)
+            {
+                return Ok(());
+            }
+            let created = encoders(&EncoderParams {
                 width: out.0,
                 height: out.1,
                 fps: self.fps,
                 bitrate: default_bitrate(out.0, out.1, self.fps),
                 keyframe_interval: KEYFRAME_INTERVAL,
-            })?;
+            });
+            let encoder = match created {
+                Ok(e) => e,
+                Err(e) => {
+                    self.create_failed = Some((now + ENCODER_RETRY, out));
+                    return Err(e);
+                }
+            };
+            self.create_failed = None;
             self.stream = Some(Stream {
                 src,
                 out,
@@ -134,9 +163,9 @@ impl Pipeline {
             });
         }
         let stream = self.stream.as_mut().expect("stream created above");
-        // Crop odd/extra pixels (top-left anchored) so the common case is not resampled.
-        let (cw, ch) = output_size(src.0, src.1);
-        let frame = if src.0 >= cw && src.1 >= ch && src != (cw, ch) {
+        // Crop an odd last column/row (top-left anchored) so the common case is not resampled.
+        let (cw, ch) = (src.0 & !1, src.1 & !1);
+        let frame = if cw >= 64 && ch >= 64 && src != (cw, ch) {
             crop(
                 &frame,
                 Rect {

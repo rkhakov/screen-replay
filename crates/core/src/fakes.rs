@@ -134,6 +134,10 @@ pub struct FakeEncoderLog {
     pub stalled: bool,
     /// While set, `encode` returns an error.
     pub fail: bool,
+    /// While set, [`FakeEncoder::create`] fails.
+    pub fail_create: bool,
+    /// Calls of [`FakeEncoder::create`].
+    pub create_attempts: usize,
 }
 
 /// One sample per frame; keyframe on the first frame, every `fps` frames and on request.
@@ -145,6 +149,20 @@ pub struct FakeEncoder {
 }
 
 impl FakeEncoder {
+    /// Encoder factory body: counts the attempt and fails while `fail_create` is set.
+    pub fn create(
+        params: &EncoderParams,
+        log: Arc<Mutex<FakeEncoderLog>>,
+    ) -> anyhow::Result<Box<dyn VideoEncoder>> {
+        let mut l = log.lock().unwrap();
+        l.create_attempts += 1;
+        if l.fail_create {
+            anyhow::bail!("fake encoder unavailable");
+        }
+        drop(l);
+        Ok(Box::new(FakeEncoder::new(params, log)))
+    }
+
     pub fn new(params: &EncoderParams, log: Arc<Mutex<FakeEncoderLog>>) -> Self {
         log.lock().unwrap().params.push(params.clone());
         Self {

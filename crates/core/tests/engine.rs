@@ -84,7 +84,7 @@ impl H {
             },
             encoder: {
                 let enc = enc.clone();
-                Box::new(move |p| Ok(Box::new(FakeEncoder::new(p, enc.clone()))))
+                Box::new(move |p| FakeEncoder::create(p, enc.clone()))
             },
             windows: win.clone(),
             notifier: notes.clone(),
@@ -704,10 +704,7 @@ fn stop_without_any_frames_ends_tail() {
     );
     h.run(1.0);
     assert_eq!(h.state(), RecState::Ready);
-    assert_eq!(
-        h.notes.take(),
-        vec![Notice::SaveFailed("нет кадров для записи".into())]
-    );
+    assert_eq!(h.notes.take(), vec![Notice::NoFrames]);
     assert!(h.files.paths().is_empty());
 }
 
@@ -723,10 +720,7 @@ fn stop_without_any_frames_zero_post_roll() {
     h.run(1.0);
     h.cmd(Command::Stop);
     assert_eq!(h.state(), RecState::Ready);
-    assert_eq!(
-        h.notes.take(),
-        vec![Notice::SaveFailed("нет кадров для записи".into())]
-    );
+    assert_eq!(h.notes.take(), vec![Notice::NoFrames]);
 }
 
 #[test]
@@ -858,4 +852,52 @@ fn frame_flood_keeps_only_latest() {
         (320, 240),
         "only the newest frame is processed"
     );
+}
+
+#[test]
+fn encoder_create_failure_backs_off_and_notifies_once() {
+    let mut h = H::new(
+        settings(5, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.enc.lock().unwrap().fail_create = true;
+    let attempts = |h: &H| h.enc.lock().unwrap().create_attempts;
+    h.run(2.0);
+    assert_eq!(attempts(&h), 1, "no retry per frame");
+    assert_eq!(h.notes.take(), vec![Notice::EncoderUnavailable]);
+    h.run(1.5);
+    assert_eq!(attempts(&h), 2, "retried after the back-off");
+    assert!(h.notes.take().is_empty(), "notified once");
+    h.frame = Some((400, 300));
+    h.run(0.1);
+    assert_eq!(attempts(&h), 3, "a new output size is tried at once");
+    h.enc.lock().unwrap().fail_create = false;
+    h.run(3.1);
+    assert_eq!(h.enc.lock().unwrap().params.len(), 1, "recovered");
+    h.cmd(Command::Start);
+    h.cmd(Command::Stop);
+    h.run(1.5);
+    assert_eq!(h.saved_count(), 1);
+    assert_eq!(h.notes.take().len(), 1, "only Saved");
+    // A later outage is reported again.
+    h.enc.lock().unwrap().fail_create = true;
+    h.enc.lock().unwrap().fail = true;
+    h.run(0.2);
+    assert_eq!(h.notes.take(), vec![Notice::EncoderUnavailable]);
+}
+
+#[test]
+fn encoder_create_failure_fails_waiting_recording() {
+    let mut h = H::new(
+        settings(0, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    h.notes.take();
+    h.enc.lock().unwrap().fail_create = true;
+    h.cmd(Command::Start);
+    h.run(0.1);
+    assert_eq!(h.notes.take(), vec![Notice::EncoderFailed]);
+    assert_eq!(h.state(), RecState::Ready);
+    assert!(h.files.paths().is_empty());
 }

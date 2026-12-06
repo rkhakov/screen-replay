@@ -24,7 +24,6 @@ use pipeline::Pipeline;
 
 /// Extra engine time after `Stop + M` before a tail that gets no samples is ended anyway.
 const TAIL_GRACE: Duration = Duration::from_secs(2);
-const NO_FRAMES: &str = "нет кадров для записи";
 /// Cadence of the window liveness / minimized checks.
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -90,6 +89,8 @@ pub struct Engine {
     tail_deadline: Option<Duration>,
     /// Suppresses the PresetFound notice of a rebind to the same target.
     quiet_found: bool,
+    /// EncoderUnavailable was shown and no encoder has been created since.
+    encoder_warned: bool,
 }
 
 fn secs(s: u32) -> Duration {
@@ -123,6 +124,7 @@ impl Engine {
             generation: 0,
             tail_deadline: None,
             quiet_found: false,
+            encoder_warned: false,
         };
         e.activate();
         e
@@ -284,7 +286,7 @@ impl Engine {
                 match self.file.end() {
                     Some(Ok(path)) => self.notify(Notice::Saved(path)),
                     Some(Err(e)) => self.notify(Notice::SaveFailed(e.to_string())),
-                    None if nothing_written => self.notify(Notice::SaveFailed(NO_FRAMES.into())),
+                    None if nothing_written => self.notify(Notice::NoFrames),
                     None => {}
                 }
             }
@@ -481,7 +483,7 @@ impl Engine {
         if self.file.is_open() {
             self.feed(Input::SampleWritten { pts: until });
         } else {
-            self.file_failed(NO_FRAMES.into());
+            self.file_failed(Notice::NoFrames);
         }
     }
 
@@ -489,8 +491,10 @@ impl Engine {
         let Some(p) = self.pipeline.as_mut() else {
             return; // stale frame from a stopped capture
         };
-        if let Err(e) = p.on_frame(f, self.now, &self.deps.encoder) {
-            self.encoder_failed(e);
+        match p.on_frame(f, self.now, &self.deps.encoder) {
+            Ok(()) if p.has_stream() => self.encoder_warned = false,
+            Ok(()) => {}
+            Err(e) => self.encoder_unavailable(e),
         }
         self.check_resize();
     }
@@ -513,7 +517,7 @@ impl Engine {
         if self.file.is_active() {
             let dir = &self.settings.output_dir;
             if let Err(e) = self.file.write(&s, p, self.deps.files.as_ref(), dir) {
-                self.file_failed(e.to_string());
+                self.file_failed(Notice::SaveFailed(e.to_string()));
             }
         }
         if let Some(p) = self.pipeline.as_mut() {
@@ -522,14 +526,27 @@ impl Engine {
         self.feed(Input::SampleWritten { pts: s.pts });
     }
 
-    fn file_failed(&mut self, err: String) {
+    fn file_failed(&mut self, n: Notice) {
         self.file = FileSlot::Idle;
-        self.notify(Notice::SaveFailed(err));
+        self.notify(n);
         self.feed(Input::FileFailed);
     }
 
-    /// Encoder creation/encoding failed: start a fresh stream with the next
-    /// frame; a recording in progress is reported as failed.
+    /// No encoder could be created (the pipeline retries later): a recording
+    /// waiting for its first sample fails, otherwise the user is told once
+    /// per outage that nothing is being buffered.
+    fn encoder_unavailable(&mut self, e: anyhow::Error) {
+        eprintln!("sr-core: encoder unavailable: {e:#}");
+        let warned = std::mem::replace(&mut self.encoder_warned, true);
+        if self.file.is_active() {
+            self.file_failed(Notice::EncoderFailed);
+        } else if !warned {
+            self.notify(Notice::EncoderUnavailable);
+        }
+    }
+
+    /// Encoding failed: start a fresh stream with the next frame; a recording
+    /// in progress is reported as failed.
     fn encoder_failed(&mut self, e: anyhow::Error) {
         eprintln!("sr-core: encoder failed: {e:#}");
         if let Some(p) = self.pipeline.as_mut() {
@@ -540,7 +557,7 @@ impl Engine {
             self.apply(Output::EndFile);
             self.feed(Input::FileFailed);
         } else if self.file.is_active() {
-            self.file_failed(e.to_string());
+            self.file_failed(Notice::EncoderFailed);
         }
     }
 

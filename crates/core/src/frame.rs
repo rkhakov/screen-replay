@@ -21,10 +21,24 @@ pub struct Nv12Frame {
     pub data: Vec<u8>,
 }
 
-/// Rounds down to even, minimum 64 per side.
+/// Largest output side; hardware H.264 encoders commonly stop at 4096.
+const MAX_SIDE: u32 = 4096;
+/// Largest output area (4096x2304, the H.264 level 5.1/5.2 frame-size limit).
+const MAX_AREA: u64 = 4096 * 2304;
+
+/// Encoder frame size for a `src_w` x `src_h` source: sources larger than
+/// [`MAX_SIDE`] per side or [`MAX_AREA`] in total are scaled down keeping the
+/// aspect ratio; then rounded down to even, minimum 64 per side.
 pub fn output_size(src_w: u32, src_h: u32) -> (u32, u32) {
-    let f = |v: u32| (v & !1).max(64);
-    (f(src_w), f(src_h))
+    let (w, h) = (src_w.max(1) as f64, src_h.max(1) as f64);
+    let side = MAX_SIDE as f64;
+    let scale = (side / w)
+        .min(side / h)
+        .min((MAX_AREA as f64 / (w * h)).sqrt())
+        .min(1.0);
+    // The epsilon keeps exact ratios (e.g. 5120 * 0.8) from rounding to 4095.
+    let f = |v: f64| (((v * scale + 1e-6) as u32).min(MAX_SIDE) & !1).max(64);
+    (f(w), f(h))
 }
 
 /// Crops `src` to `rect`. The rect is clamped to the frame (negative origin or
@@ -189,6 +203,28 @@ mod tests {
         assert_eq!(output_size(801, 601), (800, 600));
         assert_eq!(output_size(10, 10), (64, 64));
         assert_eq!(output_size(3840, 2160), (3840, 2160));
+    }
+
+    #[test]
+    fn output_size_clamped_keeping_aspect() {
+        assert_eq!(output_size(4096, 2160), (4096, 2160));
+        assert_eq!(output_size(5120, 1440), (4096, 1152));
+        assert_eq!(output_size(7680, 4320), (4096, 2304));
+        assert_eq!(output_size(5120, 2880), (4096, 2304));
+        // Tall sources are limited by height and by area.
+        assert_eq!(output_size(1080, 8000), (552, 4096));
+        assert_eq!(output_size(4000, 4000), (3072, 3072));
+        for (w, h) in [(5121, 1441), (6000, 3001), (3, 9000)] {
+            let (ow, oh) = output_size(w, h);
+            assert!(
+                ow <= 4096 && oh <= 4096 && ow * oh <= 4096 * 2304,
+                "{w}x{h}"
+            );
+            assert!(
+                ow % 2 == 0 && oh % 2 == 0 && ow >= 64 && oh >= 64,
+                "{w}x{h}"
+            );
+        }
     }
 
     #[test]
