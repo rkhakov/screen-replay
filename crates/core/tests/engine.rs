@@ -658,8 +658,7 @@ fn stale_frame_after_restart_dropped() {
     );
     h.notes.take();
     h.run(1.0);
-    // An old-size frame emitted by the first capture but handled only after the restart.
-    let stale = h.capture_cmd(CaptureEvent::Frame(frame((320, 240))));
+    assert_eq!(h.cap.lock().unwrap().starts, 1);
     h.frame = Some((400, 300));
     let mut steps = 0;
     while !h.notes.all().contains(&Notice::ResizeRestart) {
@@ -669,7 +668,12 @@ fn stale_frame_after_restart_dropped() {
     }
     assert_eq!(h.cap.lock().unwrap().starts, 2, "capture restarted");
     h.notes.take();
-    h.cmd(stale);
+    // Events of the first capture (generation 1) handled only after the restart.
+    h.cmd(Command::FrameReady { generation: 1 });
+    h.cmd(Command::Capture {
+        generation: 1,
+        event: CaptureEvent::Frame(frame((320, 240))),
+    });
     h.run(3.0);
     assert!(h.notes.take().is_empty(), "no second ResizeRestart");
     h.cmd(Command::Start);
@@ -825,4 +829,33 @@ fn encoder_failure_while_recording_saves_file() {
     h.enc.lock().unwrap().fail = false;
     h.run(1.0);
     assert_eq!(h.state(), RecState::Ready);
+}
+
+#[test]
+fn frame_flood_keeps_only_latest() {
+    let mut h = H::new(
+        settings(5, 1, vec![window_preset("Игра")]),
+        vec![game_window()],
+    );
+    // The capture delivers a burst of frames before the engine gets to run.
+    {
+        let mut st = h.cap.lock().unwrap();
+        let sink = st.sink.as_mut().expect("capture running");
+        for _ in 0..50 {
+            sink(CaptureEvent::Frame(frame((128, 128))));
+        }
+        sink(CaptureEvent::Frame(frame((320, 240))));
+    }
+    let cmds: Vec<Command> = h.rx.try_iter().collect();
+    assert_eq!(cmds.len(), 1, "one wakeup for a burst of frames");
+    for c in cmds {
+        h.cmd(c);
+    }
+    let log = h.enc.lock().unwrap();
+    assert_eq!(log.params.len(), 1);
+    assert_eq!(
+        (log.params[0].width, log.params[0].height),
+        (320, 240),
+        "only the newest frame is processed"
+    );
 }

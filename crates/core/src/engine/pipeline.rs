@@ -3,10 +3,11 @@ use super::{secs, CaptureFactory, Command, EncoderFactory};
 use crate::frame::{crop, letterbox_to_nv12, output_size, BgraFrame};
 use crate::h264::{AvcConfig, EncodedSample};
 use crate::pacer::FramePacer;
-use crate::platform::{CaptureSource, CaptureTarget, EncoderParams, VideoEncoder};
+use crate::platform::{CaptureEvent, CaptureSource, CaptureTarget, EncoderParams, VideoEncoder};
 use crate::ringbuffer::RingBuffer;
 use crate::settings::{default_bitrate, Rect, Settings};
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const KEYFRAME_INTERVAL: Duration = Duration::from_secs(1);
@@ -21,11 +22,16 @@ struct Stream {
     pacer: FramePacer,
 }
 
+/// Latest captured frame not yet taken by the engine. The capture overwrites
+/// it, so a slow engine skips frames instead of queueing them.
+type Mailbox = Arc<Mutex<Option<BgraFrame>>>;
+
 /// Running capture with everything downstream of it up to the ring buffer.
 pub(super) struct Pipeline {
     /// Tag of this capture's events; events with another tag are stale.
     pub(super) generation: u64,
     capture: Box<dyn CaptureSource>,
+    mailbox: Mailbox,
     region: Option<Rect>,
     fps: u32,
     pub(super) ring: RingBuffer,
@@ -45,19 +51,32 @@ impl Pipeline {
     ) -> anyhow::Result<Pipeline> {
         let mut capture = factory();
         let tx = tx.clone();
+        let mailbox = Mailbox::default();
+        let slot = mailbox.clone();
         capture.start(
             target,
             settings.capture_cursor,
             Box::new(move |ev| {
-                let _ = tx.send(Command::Capture {
-                    generation,
-                    event: ev,
-                });
+                let cmd = match ev {
+                    CaptureEvent::Frame(f) => {
+                        let was_empty = lock(&slot).replace(f).is_none();
+                        if !was_empty {
+                            return; // the engine has not taken the previous one yet
+                        }
+                        Command::FrameReady { generation }
+                    }
+                    ev => Command::Capture {
+                        generation,
+                        event: ev,
+                    },
+                };
+                let _ = tx.send(cmd);
             }),
         )?;
         Ok(Pipeline {
             generation,
             capture,
+            mailbox,
             region: match target {
                 CaptureTarget::Region { rect, .. } => Some(*rect),
                 _ => None,
@@ -72,6 +91,11 @@ impl Pipeline {
 
     pub(super) fn stop(mut self) {
         self.capture.stop();
+    }
+
+    /// Takes the newest captured frame, if any.
+    pub(super) fn take_frame(&self) -> Option<BgraFrame> {
+        lock(&self.mailbox).take()
     }
 
     /// Drops the encoder, pacer and buffered samples; the next frame starts a new stream.
@@ -156,7 +180,6 @@ impl Pipeline {
         }
     }
 
-    /// Encodes the paced frame that is due, if any.
     /// Encodes every paced frame that is due by `now` (catch-up is bounded by the
     /// pacer's lag limit). On an encoder error returns the samples encoded so far
     /// together with the error.
@@ -194,4 +217,9 @@ impl Pipeline {
             s.encoder.request_keyframe();
         }
     }
+}
+
+/// Locks, ignoring poisoning (the slot holds a plain value).
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }

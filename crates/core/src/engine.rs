@@ -35,6 +35,11 @@ pub enum Command {
     NextPreset,
     SettingsChanged(Settings),
     WindowsChanged,
+    /// Sent by the capture sink when a frame was put into the empty frame
+    /// slot; the engine takes the newest frame from the slot.
+    FrameReady {
+        generation: u64,
+    },
     /// Sent by the capture sink; `generation` identifies the capture that produced it.
     Capture {
         generation: u64,
@@ -157,8 +162,16 @@ impl Engine {
             }
             Command::SettingsChanged(s) => self.apply_settings(s),
             Command::WindowsChanged => self.windows_changed(),
+            Command::FrameReady { generation } => {
+                if !self.is_current(generation) {
+                    return; // from a stopped or restarted capture
+                }
+                if let Some(f) = self.pipeline.as_ref().and_then(Pipeline::take_frame) {
+                    self.on_frame(f);
+                }
+            }
             Command::Capture { generation, event } => {
-                if self.pipeline.as_ref().map(|p| p.generation) != Some(generation) {
+                if !self.is_current(generation) {
                     return; // from a stopped or restarted capture
                 }
                 match event {
@@ -168,6 +181,10 @@ impl Engine {
             }
             Command::Shutdown => self.shutdown(),
         }
+    }
+
+    fn is_current(&self, generation: u64) -> bool {
+        self.pipeline.as_ref().map(|p| p.generation) == Some(generation)
     }
 
     pub fn tick(&mut self, now: Duration) {
