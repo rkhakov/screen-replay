@@ -33,7 +33,6 @@
   "notice.saved": "Запись сохранена: {file}",
   "notice.switch_blocked": "Идёт запись — пресет можно сменить после сохранения",
   "notice.window_closed": "Окно пресета «{name}» закрыто",
-  "settings.window_title": "Backreel — настройки",
   "tray.buffering": "Буфер идёт",
   "tray.finishing": "Дописываю…",
   "tray.no_target": "Окно не найдено",
@@ -184,5 +183,6 @@
   "ui.unit.fps": "к/с",
   "ui.unit.sec": "с",
   "window.indicator": "Backreel — индикатор",
-  "window.region_picker": "Выбор области"
+  "window.region_picker": "Выбор области",
+  "window.settings": "Backreel — настройки"
 }

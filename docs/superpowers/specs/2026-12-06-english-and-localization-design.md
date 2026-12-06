@@ -16,7 +16,7 @@ Backreel is going to be open source. The owner wants English as the project lang
   - A change applies at once, without a restart, like the theme.
 - **One source of strings.** `locales/en.json` and `locales/ru.json` at the repo root, a flat `key → text` map with `{name}` placeholders.
   - English is the source of truth.
-  - A contributor adds a language by adding a file and one line in the language list.
+  - A contributor adds a language by adding a locale file and registering it in the code. (Relaxed from the original "one line in the language list": the real steps touch `Lang`, the `Language` setting, `resolve_lang_with` and the Language radio; the README lists them.)
 - **Documentation in English:**
   - a new `README.md` (what the app does, features, build/run/test, project layout, contributing);
   - `docs/acceptance.md`, the specs and the plans translated.

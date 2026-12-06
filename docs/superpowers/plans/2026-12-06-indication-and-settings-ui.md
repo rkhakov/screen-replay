@@ -193,14 +193,14 @@
   - An "Add" button with a menu: Window / Region / Monitor.
   - The empty state is an invitation with the same three buttons.
   - The preset editor dialog keeps its current behavior and fields but uses the new styling.
-- **Recording.** Pre-roll / post-roll (s) with the memory estimate shown under them, Frames/s, Cursor (toggle), Folder (path plus "Browse…").
+- **Recording.** Pre-roll / post-roll (s) with the memory estimate shown under them, Frames per second, Cursor (toggle), Folder (path plus "Browse…").
 - **Indication.** Pill (toggle) plus the corner segmented control, shown disabled when the pill is off; three toast toggles, each with a hint; Sound (toggle). An explanatory hint under the pill toggle: "Not captured in the video".
 - **Hotkeys.** Three capture fields with busy and invalid warnings, as now.
 - **General.** Theme (System / Light / Dark); Autostart; Log (path plus "Open folder").
 - **Autosave.**
   - Debounce of about 400 ms after the last edit.
   - Engine fields go through `save_settings`; indication and theme go through `save_ui_settings`.
-  - The status reads "Saving…", "Saved", or "There are errors" (red).
+  - The status reads "Saving…", "Saved", or "Some settings have errors" (red).
   - Field errors from `save_settings` show under the right field. An invalid field is not sent: keep the last valid value server-side, mark the field, and save the rest.
   - Preset add, edit and delete save immediately.
 - **While recording.** A banner, "Recording in progress — changes are unavailable until it ends", shows on the engine-bound sections, and their controls are disabled. Indication and Theme stay live.

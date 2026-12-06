@@ -96,7 +96,16 @@ mod tests {
     /// Texts in the current language: English by default, Russian verbatim.
     #[test]
     fn notice_texts() {
+        /// Restores English even if an assert fails, so no other test
+        /// sees the global language left as Russian.
+        struct RestoreEnglish;
+        impl Drop for RestoreEnglish {
+            fn drop(&mut self) {
+                set_lang(Lang::En);
+            }
+        }
         let _guard = TEST_LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _restore = RestoreEnglish;
         set_lang(Lang::En);
         assert_eq!(
             Notice::Saved("C:/v/a.mp4".into()).text(),
@@ -186,7 +195,6 @@ mod tests {
             Notice::Finishing(5).text(),
             "Остановлено — дописываю ещё 5 с"
         );
-        set_lang(Lang::En);
     }
 
     #[test]

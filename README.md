@@ -1,6 +1,6 @@
 # Backreel
 
-Backreel is a screen recorder for Windows that remembers what just happened. It keeps a rolling pre-roll buffer in memory, so when you press the "start" hotkey the clip begins N seconds *before* the press. After "stop" it keeps recording for M more seconds (the post-roll tail), so the moment you wanted is not lost.
+Backreel is a screen recorder for Windows that remembers what just happened. It keeps a rolling pre-roll buffer in memory, so when you press the "Start recording" hotkey the clip begins N seconds *before* the press. After "Stop recording" it keeps recording for M more seconds (the post-roll tail), so the moment you wanted is not lost.
 
 It is a small tray app built with Rust and Tauri 2. Clips are saved as MP4 (H.264, no audio).
 
@@ -9,7 +9,7 @@ It is a small tray app built with Rust and Tauri 2. Clips are saved as MP4 (H.26
 - **Three kinds of target, saved as presets:** a single window, a screen region, or a whole monitor. Exactly one preset is active. Backreel never guesses: if a window preset matches no window, or more than one, it tells you and records nothing.
 - **Pre-roll and post-roll:** up to 300 s each, shared by all presets. Set either to 0 to turn it off; with a pre-roll of 0 nothing is captured while you are not recording.
 - **Global hotkeys:** start, stop and switch to the next preset (defaults `Ctrl+Shift+F9`, `Ctrl+Shift+F10` and `Ctrl+Shift+F11`), all configurable.
-- **Recording indication:** a small on-screen pill shows "REC", the post-roll countdown and "Saved". The pill is excluded from screen capture, so it never ends up in your clips. Optional toast notifications (started, stopping, saved) and optional start/stop sounds.
+- **Recording indicators:** a small on-screen pill shows "REC", the post-roll countdown and "Saved". The pill is excluded from screen capture, so it never ends up in your clips. Optional toast notifications (started, stopping, saved) and optional start/stop sounds.
 - **Tray icon with three states:** idle, recording, and finishing the tail. The tray menu switches presets and starts or stops recording.
 - **Window picker with previews:** when you create a window preset, open windows are shown as a grid of snapshot cards, like Alt+Tab.
 - **Themes:** System, Light or Dark, switched live.
@@ -66,8 +66,12 @@ Please also keep `cargo fmt --all` and `cargo clippy --workspace --all-targets` 
 UI texts live in flat `key → text` JSON files in `locales/`, with `{name}` placeholders. English is the source of truth.
 
 1. Copy `locales/en.json` to `locales/xx.json` and translate the values. Keep every key and every `{placeholder}` name.
-2. Register the language in the code: add it to the `Lang` enum in `sr_core::i18n` (embedding the new file) and to the `Language` setting, then add its row (named in its own language) to the Language choice in Settings → General.
-3. Run `cargo test --workspace`. A test fails if the locale files do not have the same keys and placeholders.
+2. In `crates/core/src/i18n.rs`, add a variant to the `Lang` enum, add it to `Lang::ALL`, give it a code in `lang_code`, and add an arm to `map()` that embeds `locales/xx.json` with `include_str!`.
+3. In `crates/core/src/settings.rs`, add a variant to the `Language` setting enum and its value to the `lenient_enum!(Language { … })` line.
+4. In `app/src-tauri/src/state.rs`, map the new `Language` variant to the new `Lang` in `resolve_lang_with`.
+5. In `app/ui/index.html`, add a radio to the Language choice in Settings → General, with `value="xx"` and the language's name written in that language.
+6. For "System" to pick the new language, extend the system-language check: `ui_language_is_russian` in `crates/win/src/display.rs` only tells Russian from everything else, so it has to report the new language too, and `resolve_lang_with` has to use it.
+7. Run `cargo test --workspace`. The parity tests check every language in `Lang::ALL` against English: a test fails if a locale file is missing a key, has an extra one, or uses different placeholders.
 
 A missing key falls back to English, then to the key itself, so a partial translation never crashes the app.
 

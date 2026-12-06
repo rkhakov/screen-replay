@@ -40,7 +40,7 @@ pub const EV_LANGUAGE_CHANGED: &str = "language-changed";
 
 /// Window labels and the keys of their titles.
 const WINDOW_TITLES: [(&str, &str); 3] = [
-    (crate::MAIN_WINDOW, "settings.window_title"),
+    (crate::MAIN_WINDOW, "window.settings"),
     (crate::indicator::INDICATOR_WINDOW, "window.indicator"),
     (REGION_WINDOW, "window.region_picker"),
 ];
@@ -886,10 +886,9 @@ mod tests {
         let errors = field_errors(&s);
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].field, "presets");
-        assert!(
-            errors[0].message == tr_args("error.region_invalid", &[("name", "Old")]),
-            "{}",
-            errors[0].message
+        assert_eq!(
+            errors[0].message,
+            tr_args("error.region_invalid", &[("name", "Old")])
         );
 
         s.presets.remove(1);
@@ -1129,17 +1128,20 @@ mod tests {
         keys
     }
 
-    /// The literal first argument of every `tr("…")` / `tr_args("…"` call.
+    /// The literal first argument of every `tr(…)` / `tr_args(…)` call,
+    /// with any whitespace or newlines before the opening quote.
     fn tr_keys(text: &str) -> Vec<String> {
         let mut keys = Vec::new();
-        for pat in ["tr(\"", "tr_args(\""] {
+        for pat in ["tr(", "tr_args("] {
             for (i, _) in text.match_indices(pat) {
                 let before = text[..i].chars().next_back();
                 if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
                     continue;
                 }
-                let after = &text[i + pat.len()..];
-                keys.push(after[..after.find('"').unwrap()].to_string());
+                let Some(arg) = text[i + pat.len()..].trim_start().strip_prefix('"') else {
+                    continue;
+                };
+                keys.push(arg[..arg.find('"').unwrap()].to_string());
             }
         }
         keys
@@ -1150,8 +1152,12 @@ mod tests {
         let html = r#"<b data-i18n="ui.a.b">x</b> t('ui.c', { n }) "settings/core.js" 'error.x_y'"#;
         assert_eq!(quoted_keys(html), ["ui.a.b", "ui.c", "error.x_y"]);
         assert_eq!(
-            tr_keys(r#"tr("tray.quit") + tr_args("error.x", &[]) + str("no")"#),
+            tr_keys(r#"tr("tray.quit") + tr_args("error.x", &[]) + str("no") + tr(key)"#),
             ["tray.quit", "error.x"]
+        );
+        assert_eq!(
+            tr_keys("tr(\n    \"ui.a\",\n) + tr_args( \"ui.b\", &[])"),
+            ["ui.a", "ui.b"]
         );
     }
 

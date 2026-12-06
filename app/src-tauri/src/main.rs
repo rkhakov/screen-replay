@@ -91,7 +91,7 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building the Tauri application")
         .run(|app, ev| match ev {
-            // Only "Quit" (app.exit) ends the app, never a closed window.
+            // Only "Exit" (app.exit) ends the app, never a closed window.
             RunEvent::ExitRequested {
                 code: None, api, ..
             } => api.prevent_exit(),

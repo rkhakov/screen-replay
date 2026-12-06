@@ -4,14 +4,14 @@ Legend: [x] verified automatically by Claude; [ ] verified by the user.
 
 ## Build and automated checks
 - [x] `cargo fmt --all`, `cargo clippy --workspace --all-targets` and `--release`: no warnings.
-- [x] `cargo test --workspace`: all tests green (25 + 90 + 34 + 18 + 5 + 7 + 5, 1 ignored).
+- [x] `cargo test --workspace`: all tests green (61 app + 103 sr-core + 34 engine + 23 sr-win, 1 ignored + 5 capture + 6 display + 7 encoder + 4 thumbnail + 5 windows_list).
 - [x] `cargo tauri build`: the NSIS installer was built (path from the repository root) `target/release/bundle/nsis/Backreel_0.1.0_x64-setup.exe` (2.39 MiB). The installer was NOT run on this machine.
 - [x] The release build uses the AUMID `com.screenrecord.app`, the debug build uses the PowerShell AUMID (checked in the code and by building both profiles).
 
 ## Installer
 - [ ] Verified by the user: installing from `Backreel_0.1.0_x64-setup.exe` finishes without errors, and a "Backreel" shortcut appears in the Start menu.
 - [ ] Verified by the user: launching from the Start menu puts an icon in the tray, and the settings window opens from the tray.
-- [ ] Verified by the user: uninstalling through "Apps" removes the program and the shortcut.
+- [ ] Verified by the user: uninstalling through "Apps" removes the app and the shortcut.
 - [ ] Verified by the user: the first launch (no `%APPDATA%\ScreenRecord\settings.json`, or no presets in it) opens the settings window right away.
 - [ ] Verified by the user: the diagnostic log is written to `%APPDATA%\ScreenRecord\screen-record.log` (at 1 MB it is rotated to `screen-record.log.old`).
 
@@ -22,7 +22,7 @@ Legend: [x] verified automatically by Claude; [ ] verified by the user.
 - [ ] Verified by the user: after the process is killed in the middle of a recording, the file still opens and plays.
 
 ## Tray and settings
-- [ ] Verified by the user: the tray menu, the icons (normal and "recording") and the "Quit" item (the process ends).
+- [ ] Verified by the user: the tray menu, the icons (normal and "recording") and the "Exit" item (the process ends).
 - [ ] Verified by the user: a tray menu that is open when the state changes (start/stop/tail/preset change) updates correctly.
 - [ ] Verified by the user: `pick_folder` opens the folder picker and saves the chosen path.
 - [ ] Verified by the user: autostart can be switched on and off, and after signing out and back in the app starts in the tray.
@@ -35,13 +35,13 @@ Legend: [x] verified automatically by Claude; [ ] verified by the user.
 - [ ] Verified by the user: moving the recorded window to another monitor: recording continues.
 - [ ] Verified by the user: a window covered by another window is recorded normally.
 - [ ] Verified by the user: a minimized window gives a toast, and the clip holds the last frame.
-- [ ] Verified by the user: a window closed during recording: the file is saved and a toast appears; when the window is opened again, a "found the window" toast appears and the binding is restored.
+- [ ] Verified by the user: a window closed during recording: the file is saved and a toast appears; when the window is opened again, a "Preset “…” found its window" toast appears and the binding is restored.
 - [ ] Verified by the user: a resize outside a recording gives a toast, and the next clip has the new size without padding.
 - [ ] Verified by the user: a resize during a recording: the clip keeps its original size and padding is added.
 - [ ] Verified by the user: in a browser, switching tabs does not affect the binding.
 - [ ] Verified by the user: recording a 4K and an ultrawide monitor (for example 5120×1440) works (the frame is scaled down to at most 4096 wide) with no encoder errors; note the idle CPU in the report.
 - [ ] Verified by the user: sleep/wake of the computer while the buffer is filling (N > 0): after waking the buffer is filled again and the next recording is saved.
-- [ ] Verified by the user: a "Region" preset after the monitor resolution changes: a toast "The monitor of preset … changed"; after the region is set up again, recording works.
+- [ ] Verified by the user: a "Region" preset after the monitor resolution changes: a toast "The monitor of preset “…” changed"; after the region is set up again, recording works.
 
 ## Load
 - [ ] Verified by the user: with N=0, Task Manager shows no idle load (CPU about 0%).
@@ -49,24 +49,32 @@ Legend: [x] verified automatically by Claude; [ ] verified by the user.
 
 ## Recording indication
 - [x] The pill is excluded from capture (`WDA_EXCLUDEFROMCAPTURE`, affinity 0x11): it is not in the monitor clip (checked by Claude on the clip frames, task 3).
-- [ ] Verified by the user: the pill in each of the four corners (Settings → Indication → Corner) appears in the chosen corner of the monitor being recorded, inset from the edge, and does not cover the taskbar.
+- [ ] Verified by the user: the pill in each of the four corners (Settings → Indicators → Corner) appears in the chosen corner of the monitor being recorded, inset from the edge, and does not cover the taskbar.
 - [ ] Verified by the user: with several monitors the pill appears on the monitor of the recorded window / monitor / region, not on the primary one.
 - [ ] Verified by the user: the pill is absent from the clips of the "Region" and "Monitor" presets, even when it sits right inside the recorded area.
 - [ ] Verified by the user: the pill looks like "REC mm:ss" (red), after stop "Finishing… m:ss" (yellow, counting down), then "Saved" (green) for 2 s; the pill does not take focus and does not block clicks.
-- [ ] Verified by the user: with the "Pill" switch off the pill does not appear; switching it off during a recording removes it at once.
-- [ ] Verified by the user: the toast switches "Recording started", "Recording is stopping", "Clip saved" each turn off only their own notification; error notifications always arrive.
-- [ ] Verified by the user: with "Beep" on there is a short sound at start and at stop; with it off, silence.
+- [ ] Verified by the user: with the "REC indicator" switch off the pill does not appear; switching it off during a recording removes it at once.
+- [ ] Verified by the user: the toast switches "Recording started", "Recording is stopping", "Recording saved" each turn off only their own notification; error notifications always arrive.
+- [ ] Verified by the user: with "Sound cue" on there is a short sound at start and at stop; with it off, silence.
 - [ ] Verified by the user: the tray icon is normal, red during recording, and yellow (with the title "Finishing…") while the tail is being recorded.
 - [ ] Verified by the user: the pill is not in Alt+Tab (or on the taskbar) during recording, during the tail, or while "Saved" is shown.
-- [ ] Verified by the user: notifications do not end up in the monitor/region clip: with the pill on, the "Recording started" and "Finishing…" toasts are not shown for the "Monitor" and "Region" presets (they are shown for "Window"); with the pill off they are shown; the "Saved" toast always arrives when it is enabled.
-- [ ] Verified by the user: the pill corner preview: outside a recording, changing the corner or switching "Pill" on shows "The pill will appear here" for about 2 s in the chosen corner of the active preset's monitor; during a recording the pill moves to the new corner at once (or appears when switched on) and the "REC" / "Finishing…" counter keeps running without restarting.
+- [ ] Verified by the user: notifications do not end up in the monitor/region clip: with the pill on, the "Recording started" and "Stopped — recording … s more" toasts are not shown for the "Monitor" and "Region" presets (they are shown for "Window"); with the pill off they are shown; the "Recording saved: …" toast always arrives when it is enabled.
+- [ ] Verified by the user: the pill corner preview: outside a recording, changing the corner or switching "REC indicator" on shows "Indicator preview" for about 2 s in the chosen corner of the active preset's monitor; during a recording the pill moves to the new corner at once (or appears when switched on) and the "REC" / "Finishing…" counter keeps running without restarting.
 
 ## Settings window
-- [x] The Presets / Recording / Indication / Hotkeys / General sections in the light and dark theme, minimum window size 760×520 with no overlap (checked by Claude on screenshots of an isolated instance).
-- [x] Autosave: editing a field is written to `settings.json` after about 0.4 s, the status goes "Saving…" → "Saved"; an invalid "Frames/s" (0) is highlighted, the status shows "There are errors", the value does not reach the file, and the other fields are saved (checked by Claude on the settings file).
-- [x] During a recording: the banner "Recording in progress — changes are unavailable until it ends", the recording fields are locked with a hint; "Indication" and "Theme" can be changed and are saved (checked by Claude).
+- [x] The Presets / Recording / Indicators / Hotkeys / General sections in the light and dark theme, minimum window size 760×520 with no overlap (checked by Claude on screenshots of an isolated instance).
+- [x] Autosave: editing a field is written to `settings.json` after about 0.4 s, the status goes "Saving…" → "Saved"; an invalid "Frames per second" (0) is highlighted, the status shows "Some settings have errors", the value does not reach the file, and the other fields are saved (checked by Claude on the settings file).
+- [x] During a recording: the banner "Recording in progress — changes are unavailable until it ends", the recording fields are locked with a hint; "Indicators" and "Theme" can be changed and are saved (checked by Claude); "Language" and "Log" stay available too (the "Language" switch during a recording is in the Language block below).
 - [ ] Verified by the user: "Theme": "Light" and "Dark" recolor the window (and its title bar) at once, "System" follows the Windows theme and switches live when the theme is changed in Windows Settings.
 - [ ] Verified by the user: the region selection overlay is readable in both themes (hint, frame, size).
 - [ ] Verified by the user: "Add" → Window / Region / Monitor, "Edit", "Delete" (with confirmation) and "Make active" are saved at once, with no "Save" button; after closing and reopening the window everything is still there.
 - [ ] Verified by the user: "Log" → "Open folder" opens File Explorer with `screen-record.log` selected.
 - [ ] Verified by the user: keyboard control: Tab shows the focus, arrows switch sections and the corner/theme, space toggles the switches.
+
+## Language
+- [ ] Verified by the user: with "Language" set to "System", the app is in Russian only when the Windows display language is Russian, and in English on any other Windows UI language.
+- [ ] Verified by the user: switching the language in Settings → General changes the open pages, the tray menu and the settings window title at once, with no restart.
+- [ ] Verified by the user: switching the language during a recording leaves the recording untouched, and the next toast comes in the new language.
+- [ ] Verified by the user: the region selection overlay hint is in the chosen language.
+- [ ] Verified by the user: the pill text ("REC mm:ss", "Finishing… m:ss", "Saved", "Indicator preview") fits in the pill in both languages.
+- [ ] Verified by the user: an old `settings.json` without a `language` key loads with "Language" set to "System".

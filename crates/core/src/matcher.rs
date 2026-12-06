@@ -122,5 +122,6 @@ mod tests {
             "Docs - My project"
         );
         assert_eq!(suggest_title_part("  Notepad  "), "Notepad");
+        assert_eq!(suggest_title_part("  Блокнот  "), "Блокнот");
     }
 }

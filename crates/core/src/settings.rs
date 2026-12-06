@@ -67,7 +67,8 @@ pub enum Corner {
     BottomRight,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// Unknown values load as `System` (see [`lenient_enum!`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Theme {
     #[default]
@@ -102,7 +103,8 @@ impl Default for Indication {
 }
 
 /// Language of the app's texts; `System` follows the Windows UI language.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// Unknown values load as `System` (see [`lenient_enum!`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
     #[default]
@@ -110,6 +112,26 @@ pub enum Language {
     En,
     Ru,
 }
+
+/// Deserializes an enum from its snake_case name, mapping any unknown
+/// value to `System`, so one stale or hand-edited value does not reset
+/// the whole settings file.
+macro_rules! lenient_enum {
+    ($ty:ident { $($name:literal => $variant:ident),+ $(,)? }) => {
+        impl<'de> Deserialize<'de> for $ty {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                let value = String::deserialize(d)?;
+                Ok(match value.as_str() {
+                    $($name => $ty::$variant,)+
+                    _ => $ty::System,
+                })
+            }
+        }
+    };
+}
+
+lenient_enum!(Theme { "light" => Light, "dark" => Dark });
+lenient_enum!(Language { "en" => En, "ru" => Ru });
 
 /// A settings validation error. Displays as its text in the current language.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -391,6 +413,18 @@ mod tests {
         let s = Settings::load(&path);
         assert_eq!(s.fps, 45);
         assert_eq!(s.language, Language::System);
+    }
+
+    #[test]
+    fn unknown_language_and_theme_load_as_system() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, r#"{"fps": 45, "language": "de", "theme": "neon"}"#).unwrap();
+        let s = Settings::load(&path);
+        assert_eq!(s.fps, 45);
+        assert_eq!(s.language, Language::System);
+        assert_eq!(s.theme, Theme::System);
+        assert!(!dir.path().join("settings.json.bak").exists());
     }
 
     #[test]

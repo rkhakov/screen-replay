@@ -21,7 +21,7 @@ pub enum Action {
     },
     /// Green "Saved" pill; it hides itself after 2 s.
     ShowSaved,
-    /// Sample pill ("The pill will be here") in the chosen corner; it hides
+    /// Sample pill ("Indicator preview") in the chosen corner; it hides
     /// itself after 2 s.
     ShowPreview,
     HidePill,

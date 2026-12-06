@@ -12,6 +12,11 @@ pub enum Lang {
     Ru,
 }
 
+impl Lang {
+    /// Every supported language; the parity tests check each one.
+    pub const ALL: [Lang; 2] = [Lang::En, Lang::Ru];
+}
+
 type Map = BTreeMap<String, String>;
 
 static CURRENT: RwLock<Lang> = RwLock::new(Lang::En);
@@ -137,26 +142,39 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn en_and_ru_have_same_keys() {
-        let (en, ru) = (map(Lang::En), map(Lang::Ru));
-        assert!(!en.is_empty(), "locales/en.json is empty or invalid");
-        let en_keys: Vec<_> = en.keys().collect();
-        let ru_keys: Vec<_> = ru.keys().collect();
-        assert_eq!(en_keys, ru_keys);
+    /// Every language other than English, with its map.
+    fn translations() -> impl Iterator<Item = (Lang, &'static Map)> {
+        Lang::ALL
+            .into_iter()
+            .filter(|&l| l != Lang::En)
+            .map(|l| (l, map(l)))
     }
 
     #[test]
-    fn placeholders_match_per_key() {
-        let (en, ru) = (map(Lang::En), map(Lang::Ru));
+    fn every_language_has_the_english_keys() {
+        let en = map(Lang::En);
+        assert!(!en.is_empty(), "locales/en.json is empty or invalid");
+        let en_keys: Vec<_> = en.keys().collect();
+        for (lang, other) in translations() {
+            let keys: Vec<_> = other.keys().collect();
+            assert_eq!(en_keys, keys, "keys of locales/{}.json", lang_code(lang));
+        }
+    }
+
+    #[test]
+    fn every_language_has_the_english_placeholders() {
+        let en = map(Lang::En);
         assert!(!en.is_empty());
-        for (key, text) in en {
-            let ru_text = ru.get(key).map(String::as_str).unwrap_or("");
-            assert_eq!(
-                placeholders(text),
-                placeholders(ru_text),
-                "placeholders of {key}"
-            );
+        for (lang, other) in translations() {
+            for (key, text) in en {
+                let other_text = other.get(key).map(String::as_str).unwrap_or("");
+                assert_eq!(
+                    placeholders(text),
+                    placeholders(other_text),
+                    "placeholders of {key} in {}",
+                    lang_code(lang)
+                );
+            }
         }
     }
 
@@ -195,5 +213,12 @@ mod tests {
     fn lang_codes() {
         assert_eq!(lang_code(Lang::En), "en");
         assert_eq!(lang_code(Lang::Ru), "ru");
+    }
+
+    #[test]
+    fn all_lists_each_language_once() {
+        let codes: BTreeSet<_> = Lang::ALL.iter().map(|&l| lang_code(l)).collect();
+        assert_eq!(codes.len(), Lang::ALL.len());
+        assert_eq!(Lang::ALL[0], Lang::En);
     }
 }

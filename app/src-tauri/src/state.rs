@@ -117,6 +117,7 @@ pub fn merge_active_preset(app: &mut Settings, engine: &Settings) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sr_core::{Preset, PresetTarget};
 
     #[test]
     fn resolve_lang_follows_setting_then_system() {
@@ -126,7 +127,6 @@ mod tests {
         assert_eq!(resolve_lang_with(Language::System, || true), Lang::Ru);
         assert_eq!(resolve_lang_with(Language::System, || false), Lang::En);
     }
-    use sr_core::{Preset, PresetTarget};
 
     fn with_preset() -> Settings {
         let p = Preset {

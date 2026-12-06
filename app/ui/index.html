@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title data-i18n="settings.window_title">Backreel settings</title>
+  <title data-i18n="window.settings">Backreel settings</title>
   <link rel="stylesheet" href="styles.css">
   <script src="settings/theme.js"></script>
   <script src="i18n.js"></script>
@@ -81,7 +81,7 @@
               <svg class="ic"><use href="#i-plus"/></svg><span data-i18n="ui.presets.add">Add</span><svg class="ic chev"><use href="#i-chevron"/></svg>
             </button>
             <div id="add-menu" class="menu" role="menu" hidden>
-              <button type="button" role="menuitem" class="menu-item" data-kind="window"><svg class="ic"><use href="#i-window"/></svg><span><b data-i18n="ui.kind.window">Window</b><small data-i18n="ui.kind.window_hint">A program window, wherever it is</small></span></button>
+              <button type="button" role="menuitem" class="menu-item" data-kind="window"><svg class="ic"><use href="#i-window"/></svg><span><b data-i18n="ui.kind.window">Window</b><small data-i18n="ui.kind.window_hint">An app window, wherever it is</small></span></button>
               <button type="button" role="menuitem" class="menu-item" data-kind="region"><svg class="ic"><use href="#i-region"/></svg><span><b data-i18n="ui.kind.region">Region</b><small data-i18n="ui.kind.region_hint">A rectangle on a monitor</small></span></button>
               <button type="button" role="menuitem" class="menu-item" data-kind="monitor"><svg class="ic"><use href="#i-monitor"/></svg><span><b data-i18n="ui.kind.monitor">Monitor</b><small data-i18n="ui.kind.monitor_hint">The whole screen</small></span></button>
             </div>
@@ -98,7 +98,7 @@
 
         <!-- Presets -->
         <section class="page" data-page="presets">
-          <p class="lead" data-i18n="ui.presets.lead">A preset is what gets recorded: a program window, a screen region or a monitor. The hotkey records the active preset.</p>
+          <p class="lead" data-i18n="ui.presets.lead">A preset is what gets recorded: an app window, a screen region or a monitor. The hotkey records the active preset.</p>
           <ul id="presets" class="preset-list"></ul>
           <div class="err block" data-field="presets"></div>
           <div id="presets-empty" class="empty" hidden>
@@ -121,7 +121,7 @@
               <svg class="ic row-ic"><use href="#i-before"/></svg>
               <div class="row-text">
                 <label class="row-label" for="pre" data-i18n="ui.record.pre">Pre-roll</label>
-                <div class="row-hint" data-i18n="ui.record.pre_hint">How many seconds before you press Start go into the clip</div>
+                <div class="row-hint" data-i18n="ui.record.pre_hint">Seconds kept from before you press Start</div>
                 <div class="err" data-field="pre_roll"></div>
               </div>
               <div class="row-ctl">
@@ -133,7 +133,7 @@
               <svg class="ic row-ic"><use href="#i-after"/></svg>
               <div class="row-text">
                 <label class="row-label" for="post" data-i18n="ui.record.post">Post-roll</label>
-                <div class="row-hint" data-i18n="ui.record.post_hint">How many seconds recording goes on after you press Stop</div>
+                <div class="row-hint" data-i18n="ui.record.post_hint">Seconds recorded after you press Stop</div>
                 <div class="err" data-field="post_roll"></div>
               </div>
               <div class="row-ctl">
@@ -165,7 +165,7 @@
               <svg class="ic row-ic"><use href="#i-cursor"/></svg>
               <div class="row-text">
                 <label class="row-label" for="cursor" data-i18n="ui.record.cursor">Cursor</label>
-                <div class="row-hint" data-i18n="ui.record.cursor_hint">Show the mouse pointer in the clip</div>
+                <div class="row-hint" data-i18n="ui.record.cursor_hint">Show the mouse pointer in the recording</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="cursor" class="lockable"><span class="track"></span><span class="switch-text"></span></label></div>
             </div>
@@ -188,7 +188,7 @@
               <svg class="ic row-ic"><use href="#i-pill"/></svg>
               <div class="row-text">
                 <label class="row-label" for="overlay" data-i18n="ui.ind.overlay">REC indicator</label>
-                <div class="row-hint" data-i18n="ui.ind.overlay_hint">A badge in the corner of the monitor while recording. It isn't captured in the video</div>
+                <div class="row-hint" data-i18n="ui.ind.overlay_hint">An indicator in the corner of the monitor while recording. It isn't captured in the video</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="overlay"><span class="track"></span><span class="switch-text"></span></label></div>
             </div>
@@ -215,33 +215,33 @@
               <svg class="ic row-ic"><use href="#i-rec-start"/></svg>
               <div class="row-text">
                 <label class="row-label" for="notify-start" data-i18n="ui.ind.notify_start">Recording started</label>
-                <div class="row-hint" data-i18n="ui.ind.notify_start_hint">Let me know that Start was pressed and recording is on</div>
+                <div class="row-hint" data-i18n="ui.ind.notify_start_hint">Show a notification when recording starts</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="notify-start"><span class="track"></span><span class="switch-text"></span></label></div>
             </div>
             <div class="row">
               <svg class="ic row-ic"><use href="#i-rec-stop"/></svg>
               <div class="row-text">
-                <label class="row-label" for="notify-stop" data-i18n="ui.ind.notify_stop">Recording stopping</label>
-                <div class="row-hint" data-i18n="ui.ind.notify_stop_hint">Let me know how many more seconds are recorded after Stop</div>
+                <label class="row-label" for="notify-stop" data-i18n="ui.ind.notify_stop">Recording is stopping</label>
+                <div class="row-hint" data-i18n="ui.ind.notify_stop_hint">Show how many more seconds will be recorded after Stop</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="notify-stop"><span class="track"></span><span class="switch-text"></span></label></div>
             </div>
             <div class="row row-note">
               <svg class="ic row-ic"><use href="#i-info"/></svg>
-              <div class="row-hint" data-i18n="ui.ind.notify_note">For a monitor or region these notifications aren't shown while the REC indicator is on — they would end up in the clip</div>
+              <div class="row-hint" data-i18n="ui.ind.notify_note">For a monitor or region these notifications aren't shown while the REC indicator is on — they would end up in the recording</div>
             </div>
             <div class="row">
               <svg class="ic row-ic"><use href="#i-file-check"/></svg>
               <div class="row-text">
-                <label class="row-label" for="notify-saved" data-i18n="ui.ind.notify_saved">Clip saved</label>
+                <label class="row-label" for="notify-saved" data-i18n="ui.ind.notify_saved">Recording saved</label>
                 <div class="row-hint" data-i18n="ui.ind.notify_saved_hint">Click the notification to show the file in File Explorer</div>
               </div>
               <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="notify-saved"><span class="track"></span><span class="switch-text"></span></label></div>
             </div>
             <div class="row row-note">
               <svg class="ic row-ic"><use href="#i-info"/></svg>
-              <div class="row-hint" data-i18n="ui.ind.errors_note">Recording errors are always notified</div>
+              <div class="row-hint" data-i18n="ui.ind.errors_note">You're always notified about recording errors</div>
             </div>
           </div>
 
@@ -266,7 +266,7 @@
               <svg class="ic row-ic"><use href="#i-rec-start"/></svg>
               <div class="row-text">
                 <label class="row-label" for="hk-start" data-i18n="ui.hk.start">Start recording</label>
-                <div class="row-hint" data-i18n="ui.hk.start_hint">The pre-roll goes into the clip too</div>
+                <div class="row-hint" data-i18n="ui.hk.start_hint">The pre-roll goes into the recording too</div>
                 <div class="hk-warn" data-for="hk-start"></div>
               </div>
               <div class="row-ctl"><input id="hk-start" class="hotkey lockable" readonly></div>
@@ -275,7 +275,7 @@
               <svg class="ic row-ic"><use href="#i-rec-stop"/></svg>
               <div class="row-text">
                 <label class="row-label" for="hk-stop" data-i18n="ui.hk.stop">Stop recording</label>
-                <div class="row-hint" data-i18n="ui.hk.stop_hint">The post-roll is recorded after it</div>
+                <div class="row-hint" data-i18n="ui.hk.stop_hint">Recording continues for the post-roll time</div>
                 <div class="hk-warn" data-for="hk-stop"></div>
               </div>
               <div class="row-ctl"><input id="hk-stop" class="hotkey lockable" readonly></div>
@@ -284,7 +284,7 @@
               <svg class="ic row-ic"><use href="#i-presets"/></svg>
               <div class="row-text">
                 <label class="row-label" for="hk-next" data-i18n="ui.hk.next">Next preset</label>
-                <div class="row-hint" data-i18n="ui.hk.next_hint">Makes the next preset active, in a loop</div>
+                <div class="row-hint" data-i18n="ui.hk.next_hint">Switches to the next preset, cycling through the list</div>
                 <div class="hk-warn" data-for="hk-next"></div>
               </div>
               <div class="row-ctl"><input id="hk-next" class="hotkey lockable" readonly></div>
@@ -314,7 +314,7 @@
               <svg class="ic row-ic"><use href="#i-globe"/></svg>
               <div class="row-text">
                 <span class="row-label" id="language-label" data-i18n="ui.general.language">Language</span>
-                <div class="row-hint" data-i18n="ui.general.language_hint">System follows Windows</div>
+                <div class="row-hint" data-i18n="ui.general.language_hint">System uses the Windows display language</div>
               </div>
               <div class="row-ctl">
                 <!-- Language names are always in their own language. -->
@@ -369,7 +369,7 @@
         <div id="ed-window-fields" class="ed-part" hidden>
           <div class="field-pair">
             <div class="field">
-              <label class="field-label" for="ed-exe" data-i18n="ui.ed.program">Program</label>
+              <label class="field-label" for="ed-exe" data-i18n="ui.ed.program">App</label>
               <input id="ed-exe" class="text-input" readonly>
             </div>
             <div class="field">

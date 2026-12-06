@@ -73,7 +73,7 @@ Sections:
 Behavior:
 - **Autosave** instead of a "Save" button:
   - changes are saved about 400 ms after the last edit;
-  - at the bottom of the side menu a status "Saved ✓" / "Saving…" / "There are errors";
+  - at the bottom of the side menu a status "Saved ✓" / "Saving…" / "Some settings have errors";
   - an invalid value is highlighted at its field with an error text and is not saved, the other fields are saved.
   - Presets are saved right after "OK" in the editor or after deletion (deletion asks for confirmation).
 - **During recording** everything that is locked now stays locked, with the banner "Recording in progress — changes are unavailable until it ends". The "Indication" section and "General" → "Theme" stay available: they do not touch the recording engine.

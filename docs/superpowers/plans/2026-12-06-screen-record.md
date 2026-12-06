@@ -442,7 +442,7 @@ The screen (plain HTML, no framework):
 │ ● Browser — project  window: chrome.exe / "project"  [Edit][Del] │
 │ ○ Monitor 1          monitor: DISPLAY1 2560×1440    [Edit][Del] │
 │ Pre-roll: [60] s   post-roll: [60] s   (~45 MB of memory)     │
-│ Frames/s: [30]   [x] Record the cursor                       │
+│ Frames per second: [30]  [x] Record the cursor                │
 │ Folder: C:\Users\…\Videos\ScreenRecord   [Browse…]           │
 │ Hotkeys: start [Ctrl+Shift+F9] stop [Ctrl+Shift+F10]         │
 │         next preset [Ctrl+Shift+F11]   ⚠ taken by another program │
