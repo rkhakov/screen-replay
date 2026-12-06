@@ -178,6 +178,10 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         hotkey_status: Mutex::new(Default::default()),
         region_pick: Mutex::new(None),
     });
+    // Only now: the pages invoke commands that need `AppState` as they load.
+    for conf in &app.config().app.windows {
+        tauri::WebviewWindowBuilder::from_config(app, conf)?.build()?;
+    }
 
     tray::create(app)?;
     apply_autostart(app, settings.autostart);
@@ -254,4 +258,27 @@ pub fn shutdown(app: &AppHandle) {
         }
     }
     drop(lock(&st.watcher).take());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MAIN_WINDOW;
+
+    /// Tauri builds `create: true` windows before the setup hook, so their
+    /// pages could call commands before `AppState` is managed ("state not
+    /// managed"). `setup` creates them itself, after `manage`.
+    #[test]
+    fn config_windows_are_left_to_setup() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let windows = conf["app"]["windows"].as_array().unwrap();
+        assert!(windows.iter().any(|w| w["label"] == MAIN_WINDOW));
+        for w in windows {
+            assert_eq!(
+                w["create"], false,
+                "window {} is created too early",
+                w["label"]
+            );
+        }
+    }
 }

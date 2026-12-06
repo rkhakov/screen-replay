@@ -10,6 +10,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Screen Record — настройки",
         "width": 900,
         "height": 640,
