@@ -49,10 +49,16 @@ pub struct Hotkeys {
 
 impl Default for Hotkeys {
     fn default() -> Self {
+        // global-hotkey parses "Cmd" as the Super/Command modifier on macOS.
+        const MOD: &str = if cfg!(target_os = "macos") {
+            "Cmd"
+        } else {
+            "Ctrl"
+        };
         Self {
-            start: "Ctrl+Shift+F9".into(),
-            stop: "Ctrl+Shift+F10".into(),
-            next_preset: "Ctrl+Shift+F11".into(),
+            start: format!("{MOD}+Shift+F9"),
+            stop: format!("{MOD}+Shift+F10"),
+            next_preset: format!("{MOD}+Shift+F11"),
         }
     }
 }
@@ -315,6 +321,11 @@ mod tests {
 
     #[test]
     fn defaults_match_spec() {
+        const MOD: &str = if cfg!(target_os = "macos") {
+            "Cmd"
+        } else {
+            "Ctrl"
+        };
         let s = Settings::default();
         assert_eq!(
             (
@@ -326,9 +337,9 @@ mod tests {
             ),
             (60, 60, 30, true, false)
         );
-        assert_eq!(s.hotkeys.start, "Ctrl+Shift+F9");
-        assert_eq!(s.hotkeys.stop, "Ctrl+Shift+F10");
-        assert_eq!(s.hotkeys.next_preset, "Ctrl+Shift+F11");
+        assert_eq!(s.hotkeys.start, format!("{MOD}+Shift+F9"));
+        assert_eq!(s.hotkeys.stop, format!("{MOD}+Shift+F10"));
+        assert_eq!(s.hotkeys.next_preset, format!("{MOD}+Shift+F11"));
         assert!(s.output_dir.ends_with("ScreenRecord"));
         assert!(s.validate().is_ok());
     }
@@ -375,7 +386,7 @@ mod tests {
         s.hotkeys.stop = s.hotkeys.start.clone();
         assert_eq!(s.validate(), Err(SettingsError::DuplicateHotkeys));
         let mut s = Settings::default();
-        s.hotkeys.next_preset = "ctrl+shift+f10".into();
+        s.hotkeys.next_preset = s.hotkeys.stop.to_lowercase();
         assert_eq!(s.validate(), Err(SettingsError::DuplicateHotkeys));
         let mut s = Settings::default();
         s.hotkeys.start = "  ".into();
