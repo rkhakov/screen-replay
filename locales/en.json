@@ -14,6 +14,7 @@
   "error.region_invalid": "The region of preset “{name}” is smaller than 64×64 or extends beyond the monitor — select it again",
   "error.region_picker_open": "Region selection is already open",
   "error.save_settings": "Couldn't save settings: {error}",
+  "notice.capture_permission_needed": "Screen Replay needs the Screen Recording permission. Open Settings to grant it.",
   "notice.encoder_failed": "Couldn't save the recording: video encoder error",
   "notice.encoder_unavailable": "Couldn't start the video encoder — recording is unavailable, retrying",
   "notice.finishing": "Stopped — recording {secs} s more",

@@ -246,6 +246,7 @@ mod tests {
             Notice::SaveFailed("disk full".into()),
             Notice::NoFrames,
             Notice::EncoderFailed,
+            Notice::CapturePermissionNeeded,
         ]
     }
 

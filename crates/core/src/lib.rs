@@ -24,7 +24,7 @@ pub use notices::Notice;
 pub use pacer::FramePacer;
 pub use platform::{
     CaptureEvent, CaptureSource, CaptureTarget, EncoderParams, FileSink, MonitorInfo, Notifier,
-    StdFiles, VideoEncoder, WindowId, WindowInfo, WindowSystem,
+    PermissionDenied, StdFiles, VideoEncoder, WindowId, WindowInfo, WindowSystem,
 };
 pub use recorder::{Input, NoticeKind, Output, RecState, Recorder};
 pub use ringbuffer::RingBuffer;

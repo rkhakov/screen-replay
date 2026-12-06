@@ -5,8 +5,8 @@ use crate::h264::EncodedSample;
 use crate::matcher::{match_window, MatchResult};
 use crate::notices::Notice;
 use crate::platform::{
-    CaptureEvent, CaptureSource, CaptureTarget, EncoderParams, FileSink, Notifier, VideoEncoder,
-    WindowSystem,
+    CaptureEvent, CaptureSource, CaptureTarget, EncoderParams, FileSink, Notifier,
+    PermissionDenied, VideoEncoder, WindowSystem,
 };
 use crate::recorder::{Input, NoticeKind, Output, RecState, Recorder};
 use crate::settings::{PresetId, PresetTarget, Settings};
@@ -92,6 +92,8 @@ pub struct Engine {
     quiet_found: bool,
     /// EncoderUnavailable was shown and no encoder has been created since.
     encoder_warned: bool,
+    /// CapturePermissionNeeded was shown and no capture has started since.
+    permission_notified: bool,
 }
 
 fn secs(s: u32) -> Duration {
@@ -126,6 +128,7 @@ impl Engine {
             tail_deadline: None,
             quiet_found: false,
             encoder_warned: false,
+            permission_notified: false,
         };
         e.activate();
         e
@@ -336,9 +339,16 @@ impl Engine {
             self.generation,
         );
         match started {
-            Ok(p) => self.pipeline = Some(p),
+            Ok(p) => {
+                self.pipeline = Some(p);
+                self.permission_notified = false;
+            }
             Err(e) => {
                 log::warn!("capture start failed: {e:#}");
+                if e.chain().any(|c| c.is::<PermissionDenied>()) && !self.permission_notified {
+                    self.permission_notified = true;
+                    self.notify(Notice::CapturePermissionNeeded);
+                }
                 self.lose_target();
             }
         }

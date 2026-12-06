@@ -967,3 +967,51 @@ fn lost_monitor_target_not_called_window() {
     );
     assert_eq!(h.state(), RecState::NoTarget);
 }
+
+fn screen_preset() -> Preset {
+    Preset {
+        id: uuid::Uuid::new_v4(),
+        name: "Screen".into(),
+        target: PresetTarget::Monitor {
+            device_name: "\\\\.\\DISPLAY1".into(),
+            width: 1280,
+            height: 720,
+        },
+    }
+}
+
+fn denied_count(h: &H) -> usize {
+    h.notes
+        .all()
+        .iter()
+        .filter(|n| **n == Notice::CapturePermissionNeeded)
+        .count()
+}
+
+#[test]
+fn permission_denied_notifies_once() {
+    let s = settings(5, 1, vec![screen_preset()]);
+    let mut h = H::with_monitors(s.clone(), vec![], vec![monitor()]);
+    h.cap.lock().unwrap().deny_permission = true;
+    h.cmd(Command::SettingsChanged(s.clone()));
+    h.cmd(Command::WindowsChanged);
+    h.cmd(Command::SettingsChanged(s));
+    h.cmd(Command::WindowsChanged);
+    assert_eq!(denied_count(&h), 1);
+    assert!(!h.cap.lock().unwrap().running);
+}
+
+#[test]
+fn permission_notice_again_after_success() {
+    let s = settings(5, 1, vec![screen_preset()]);
+    let mut h = H::with_monitors(s.clone(), vec![], vec![monitor()]);
+    h.cap.lock().unwrap().deny_permission = true;
+    h.cmd(Command::SettingsChanged(s.clone()));
+    assert_eq!(denied_count(&h), 1);
+    h.cap.lock().unwrap().deny_permission = false;
+    h.cmd(Command::SettingsChanged(s.clone()));
+    assert!(h.cap.lock().unwrap().running);
+    h.cap.lock().unwrap().deny_permission = true;
+    h.cmd(Command::SettingsChanged(s));
+    assert_eq!(denied_count(&h), 2);
+}
