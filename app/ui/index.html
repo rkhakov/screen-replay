@@ -4,123 +4,402 @@
   <meta charset="utf-8">
   <title>Screen Record — настройки</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="settings/theme.js"></script>
 </head>
 <body>
-  <main>
-    <div id="rec-banner" class="banner" hidden>Идёт запись — изменения недоступны до её окончания</div>
+  <!-- Icon sprite: 20×20, drawn with a 1.5 px stroke in the text colour. -->
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-presets" viewBox="0 0 20 20"><path d="M10 3 3 6.5 10 10l7-3.5L10 3Z"/><path d="m3 10 7 3.5 7-3.5"/><path d="m3 13.5 7 3.5 7-3.5"/></symbol>
+    <symbol id="i-record" viewBox="0 0 20 20"><rect x="2.75" y="5.75" width="10.5" height="8.5" rx="2"/><path d="m13.25 8.75 4-2.25v7l-4-2.25"/></symbol>
+    <symbol id="i-pill" viewBox="0 0 20 20"><rect x="2.75" y="6.25" width="14.5" height="7.5" rx="3.75"/><circle cx="6.75" cy="10" r="1.25" class="solid"/><path d="M10 10h4"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 20 20"><rect x="2.25" y="5.25" width="15.5" height="9.5" rx="2"/><path d="M5.5 8.25h.01M8.5 8.25h.01M11.5 8.25h.01M14.5 8.25h.01M6.5 11.5h7"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 20 20"><path d="M3.25 6h7.25M14.5 6h2.25M3.25 14h2.25M9.5 14h7.25"/><circle cx="12.5" cy="6" r="2"/><circle cx="7.5" cy="14" r="2"/></symbol>
+    <symbol id="i-window" viewBox="0 0 20 20"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2"/><path d="M2.75 7.25h14.5M5.25 5.5h.01M7.25 5.5h.01"/></symbol>
+    <symbol id="i-region" viewBox="0 0 20 20"><path d="M3 7V4.75C3 3.78 3.78 3 4.75 3H7M13 3h2.25c.97 0 1.75.78 1.75 1.75V7M17 13v2.25c0 .97-.78 1.75-1.75 1.75H13M7 17H4.75C3.78 17 3 16.22 3 15.25V13"/><path d="M10 7.75v4.5M7.75 10h4.5"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 20 20"><rect x="2.25" y="3.25" width="15.5" height="10.5" rx="1.75"/><path d="M7 16.75h6M10 13.75v3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 20 20"><path d="M4.5 10h11"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 20 20"><path d="m6 8 4 4 4-4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><path d="m4.75 10.5 3.5 3.5 7-7.5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.25"/><path d="M10 6.25v4.5M10 13.6h.01"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 20 20"><path d="M8.7 3.6a1.5 1.5 0 0 1 2.6 0l6 10.4a1.5 1.5 0 0 1-1.3 2.25H4a1.5 1.5 0 0 1-1.3-2.25l6-10.4Z"/><path d="M10 7.75v3.25M10 13.6h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.25"/><path d="M10 9.25v4.5M10 6.4h.01"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 20 20"><path d="M15.6 8.5A5.75 5.75 0 0 0 5.2 6.25M4.4 11.5a5.75 5.75 0 0 0 10.4 2.25"/><path d="M4.75 3.5v3h3M15.25 16.5v-3h-3"/></symbol>
+    <symbol id="i-before" viewBox="0 0 20 20"><path d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6"/><path d="M3.5 3.25V6h2.75"/><path d="M10 6.75V10l2.25 1.5"/></symbol>
+    <symbol id="i-after" viewBox="0 0 20 20"><path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6"/><path d="M16.5 3.25V6h-2.75"/><path d="M10 6.75V10l2.25 1.5"/></symbol>
+    <symbol id="i-film" viewBox="0 0 20 20"><rect x="3.25" y="2.75" width="13.5" height="14.5" rx="2"/><path d="M6.75 2.75v14.5M13.25 2.75v14.5M3.25 7h3.5M3.25 13h3.5M13.25 7h3.5M13.25 13h3.5"/></symbol>
+    <symbol id="i-cursor" viewBox="0 0 20 20"><path d="M5.25 3.5 15 9.1l-4.3 1.3-2.1 4.1-3.35-11Z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.75 6.25c0-1.1.9-2 2-2h2.9l1.85 1.75h5.75c1.1 0 2 .9 2 2v5.75c0 1.1-.9 2-2 2H4.75c-1.1 0-2-.9-2-2v-7.5Z"/></symbol>
+    <symbol id="i-corner" viewBox="0 0 20 20"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2"/><rect x="11" y="6.25" width="3.75" height="2.5" rx="1.25" class="solid"/></symbol>
+    <symbol id="i-c-tl" viewBox="0 0 20 20"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2"/><rect x="5.25" y="6.25" width="4.5" height="2.5" rx="1.25" class="solid"/></symbol>
+    <symbol id="i-c-tr" viewBox="0 0 20 20"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2"/><rect x="10.25" y="6.25" width="4.5" height="2.5" rx="1.25" class="solid"/></symbol>
+    <symbol id="i-c-bl" viewBox="0 0 20 20"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2"/><rect x="5.25" y="11.25" width="4.5" height="2.5" rx="1.25" class="solid"/></symbol>
+    <symbol id="i-c-br" viewBox="0 0 20 20"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2"/><rect x="10.25" y="11.25" width="4.5" height="2.5" rx="1.25" class="solid"/></symbol>
+    <symbol id="i-rec-start" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.25"/><circle cx="10" cy="10" r="3" class="solid"/></symbol>
+    <symbol id="i-rec-stop" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.25"/><rect x="7.5" y="7.5" width="5" height="5" rx="1" class="solid"/></symbol>
+    <symbol id="i-file-check" viewBox="0 0 20 20"><path d="M11.25 2.75H6a2 2 0 0 0-2 2v10.5a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7.5l-4.75-4.75Z"/><path d="M11.25 2.75V7.5H16"/><path d="m7.5 12.25 1.75 1.75 3.25-3.5"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 20 20"><path d="M3.25 7.75h2.5L9.75 4.5v11l-4-3.25h-2.5a.5.5 0 0 1-.5-.5v-3.5a.5.5 0 0 1 .5-.5Z"/><path d="M13 7.5a3.5 3.5 0 0 1 0 5M15.25 5.25a6.75 6.75 0 0 1 0 9.5"/></symbol>
+    <symbol id="i-contrast" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.25"/><path d="M10 2.75a7.25 7.25 0 0 1 0 14.5V2.75Z" class="solid"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.25"/><path d="M10 2.5V4M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 20 20"><path d="M16.25 12.4A6.75 6.75 0 0 1 7.6 3.75a6.75 6.75 0 1 0 8.65 8.65Z"/></symbol>
+    <symbol id="i-power" viewBox="0 0 20 20"><path d="M10 2.75v6.5"/><path d="M6.1 5.4a6.25 6.25 0 1 0 7.8 0"/></symbol>
+    <symbol id="i-log" viewBox="0 0 20 20"><rect x="3.75" y="2.75" width="12.5" height="14.5" rx="2"/><path d="M7 7h6M7 10h6M7 13h3.5"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 20 20"><path d="M12.6 4.4a1.9 1.9 0 0 1 2.7 2.7L7.5 14.9l-3.75 1 1-3.7 7.85-7.8Z"/><path d="m11.25 5.75 2.75 2.75"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 20 20"><path d="M3.75 5.5h12.5M8 5.5V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M5.25 5.5l.7 10a1.75 1.75 0 0 0 1.75 1.75h4.6a1.75 1.75 0 0 0 1.75-1.75l.7-10"/><path d="M8.5 8.75v5M11.5 8.75v5"/></symbol>
+    <symbol id="i-star" viewBox="0 0 20 20"><path d="m10 2.75 2.2 4.5 4.95.7-3.6 3.5.85 4.9L10 14.05l-4.4 2.3.85-4.9-3.6-3.5 4.95-.7L10 2.75Z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 20 20"><path d="M16.25 10a6.25 6.25 0 1 1-1.85-4.45"/><path d="M14.75 2.75V6H11.5"/></symbol>
+    <symbol id="i-crop" viewBox="0 0 20 20"><path d="M6 2.75V14h11.25"/><path d="M2.75 6H14v11.25"/></symbol>
+  </svg>
 
-    <section>
-      <div class="row">
-        <h2>Пресеты</h2>
-        <span class="spacer"></span>
-        <button id="add-window" class="lockable">+ Окно</button>
-        <button id="add-region" class="lockable">+ Область</button>
-        <button id="add-monitor" class="lockable">+ Монитор</button>
+  <div class="app">
+    <nav class="sidebar" aria-label="Разделы настроек">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Screen Record</span>
       </div>
-      <ul id="presets" class="presets"></ul>
-      <div class="err" data-field="presets"></div>
-      <p id="presets-empty" class="muted" hidden>Пресетов пока нет — добавьте окно, область или монитор.</p>
-    </section>
+      <ul class="nav" id="nav">
+        <li><button type="button" class="nav-item" data-section="presets"><svg class="ic"><use href="#i-presets"/></svg><span>Пресеты</span><span class="nav-dot"></span></button></li>
+        <li><button type="button" class="nav-item" data-section="record"><svg class="ic"><use href="#i-record"/></svg><span>Запись</span><span class="nav-dot"></span></button></li>
+        <li><button type="button" class="nav-item" data-section="indication"><svg class="ic"><use href="#i-pill"/></svg><span>Индикация</span><span class="nav-dot"></span></button></li>
+        <li><button type="button" class="nav-item" data-section="hotkeys"><svg class="ic"><use href="#i-keyboard"/></svg><span>Хоткеи</span><span class="nav-dot"></span></button></li>
+        <li><button type="button" class="nav-item" data-section="general"><svg class="ic"><use href="#i-sliders"/></svg><span>Общие</span><span class="nav-dot"></span></button></li>
+      </ul>
+      <button type="button" id="status" class="save-status" data-kind="idle" aria-live="polite">
+        <svg class="ic"><use href="#i-check"/></svg>
+        <span id="status-text">Изменения сохраняются автоматически</span>
+      </button>
+    </nav>
 
-    <section class="form">
-      <div class="row">
-        <label for="pre">Запас до:</label>
-        <input id="pre" type="number" min="0" max="300" step="1"> с
-        <label for="post" class="gap">после:</label>
-        <input id="post" type="number" min="0" max="300" step="1"> с
-        <span id="mem" class="muted gap"></span>
+    <main class="pane" id="pane">
+      <div class="pane-inner">
+        <header class="page-head">
+          <h1 id="page-title">Пресеты</h1>
+          <div class="add-wrap" id="add-wrap">
+            <button type="button" id="add-btn" class="btn accent lockable" aria-haspopup="menu" aria-expanded="false">
+              <svg class="ic"><use href="#i-plus"/></svg><span>Добавить</span><svg class="ic chev"><use href="#i-chevron"/></svg>
+            </button>
+            <div id="add-menu" class="menu" role="menu" hidden>
+              <button type="button" role="menuitem" class="menu-item" data-kind="window"><svg class="ic"><use href="#i-window"/></svg><span><b>Окно</b><small>Окно программы, где бы оно ни было</small></span></button>
+              <button type="button" role="menuitem" class="menu-item" data-kind="region"><svg class="ic"><use href="#i-region"/></svg><span><b>Область</b><small>Прямоугольник на мониторе</small></span></button>
+              <button type="button" role="menuitem" class="menu-item" data-kind="monitor"><svg class="ic"><use href="#i-monitor"/></svg><span><b>Монитор</b><small>Весь экран целиком</small></span></button>
+            </div>
+          </div>
+        </header>
+
+        <div id="rec-banner" class="infobar" role="status" hidden>
+          <span class="rec-dot" aria-hidden="true"></span>
+          <div>
+            <b>Идёт запись — изменения недоступны до её окончания</b>
+            <span id="rec-banner-note" class="infobar-note" hidden>Тему и журнал можно менять и сейчас.</span>
+          </div>
+        </div>
+
+        <!-- Пресеты -->
+        <section class="page" data-page="presets">
+          <p class="lead">Пресет — это то, что записывается: окно программы, область экрана или монитор. По хоткею пишется активный пресет.</p>
+          <ul id="presets" class="preset-list"></ul>
+          <div class="err block" data-field="presets"></div>
+          <div id="presets-empty" class="empty" hidden>
+            <svg class="ic big"><use href="#i-presets"/></svg>
+            <h2>Пресетов пока нет</h2>
+            <p>Выберите, что записывать. Пресет можно изменить или удалить в любой момент.</p>
+            <div class="empty-actions">
+              <button type="button" class="btn lockable" data-add="window"><svg class="ic"><use href="#i-window"/></svg><span>Окно</span></button>
+              <button type="button" class="btn lockable" data-add="region"><svg class="ic"><use href="#i-region"/></svg><span>Область</span></button>
+              <button type="button" class="btn lockable" data-add="monitor"><svg class="ic"><use href="#i-monitor"/></svg><span>Монитор</span></button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Запись -->
+        <section class="page" data-page="record" hidden>
+          <h2 class="group-title">Буфер</h2>
+          <div class="card">
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-before"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="pre">Запас до</label>
+                <div class="row-hint">Сколько секунд до нажатия «старт» попадёт в ролик</div>
+                <div class="err" data-field="pre_roll"></div>
+              </div>
+              <div class="row-ctl">
+                <div class="stepper"><button type="button" class="step lockable" data-for="pre" data-delta="-1" aria-label="Меньше"><svg class="ic"><use href="#i-minus"/></svg></button><input id="pre" class="num lockable" inputmode="numeric" autocomplete="off" data-min="0" data-max="300"><button type="button" class="step lockable" data-for="pre" data-delta="1" aria-label="Больше"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+                <span class="unit">с</span>
+              </div>
+            </div>
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-after"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="post">Запас после</label>
+                <div class="row-hint">Сколько секунд запись идёт после нажатия «стоп»</div>
+                <div class="err" data-field="post_roll"></div>
+              </div>
+              <div class="row-ctl">
+                <div class="stepper"><button type="button" class="step lockable" data-for="post" data-delta="-1" aria-label="Меньше"><svg class="ic"><use href="#i-minus"/></svg></button><input id="post" class="num lockable" inputmode="numeric" autocomplete="off" data-min="0" data-max="300"><button type="button" class="step lockable" data-for="post" data-delta="1" aria-label="Больше"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+                <span class="unit">с</span>
+              </div>
+            </div>
+            <div class="row row-note">
+              <svg class="ic row-ic"><use href="#i-info"/></svg>
+              <div class="row-hint" id="mem">&nbsp;</div>
+            </div>
+          </div>
+
+          <h2 class="group-title">Видео</h2>
+          <div class="card">
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-film"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="fps">Кадров в секунду</label>
+                <div class="row-hint">От 1 до 60. Больше — плавнее, но больше памяти и места</div>
+                <div class="err" data-field="fps"></div>
+              </div>
+              <div class="row-ctl">
+                <div class="stepper"><button type="button" class="step lockable" data-for="fps" data-delta="-1" aria-label="Меньше"><svg class="ic"><use href="#i-minus"/></svg></button><input id="fps" class="num lockable" inputmode="numeric" autocomplete="off" data-min="1" data-max="60"><button type="button" class="step lockable" data-for="fps" data-delta="1" aria-label="Больше"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+                <span class="unit">к/с</span>
+              </div>
+            </div>
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-cursor"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="cursor">Курсор</label>
+                <div class="row-hint">Показывать указатель мыши в ролике</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="cursor" class="lockable"><span class="track"></span><span class="switch-text"></span></label></div>
+            </div>
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-folder"/></svg>
+              <div class="row-text">
+                <span class="row-label">Папка для роликов</span>
+                <div class="row-hint path" id="dir"></div>
+              </div>
+              <div class="row-ctl"><button type="button" id="pick-dir" class="btn lockable">Выбрать…</button></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Индикация -->
+        <section class="page" data-page="indication" hidden>
+          <h2 class="group-title">На экране</h2>
+          <div class="card">
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-pill"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="overlay">Плашка «REC»</label>
+                <div class="row-hint">Метка в углу монитора, пока идёт запись. В видео не попадает</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="overlay"><span class="track"></span><span class="switch-text"></span></label></div>
+            </div>
+            <div class="row" id="corner-row">
+              <svg class="ic row-ic"><use href="#i-corner"/></svg>
+              <div class="row-text">
+                <span class="row-label" id="corner-label">Угол</span>
+                <div class="row-hint" id="corner-hint"></div>
+              </div>
+              <div class="row-ctl">
+                <div class="segmented icons" role="radiogroup" aria-labelledby="corner-label" id="corner">
+                  <label class="seg" title="Слева вверху"><input type="radio" name="corner" value="top_left" aria-label="Слева вверху"><svg class="ic"><use href="#i-c-tl"/></svg></label>
+                  <label class="seg" title="Справа вверху"><input type="radio" name="corner" value="top_right" aria-label="Справа вверху"><svg class="ic"><use href="#i-c-tr"/></svg></label>
+                  <label class="seg" title="Слева внизу"><input type="radio" name="corner" value="bottom_left" aria-label="Слева внизу"><svg class="ic"><use href="#i-c-bl"/></svg></label>
+                  <label class="seg" title="Справа внизу"><input type="radio" name="corner" value="bottom_right" aria-label="Справа внизу"><svg class="ic"><use href="#i-c-br"/></svg></label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <h2 class="group-title">Уведомления Windows</h2>
+          <div class="card">
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-rec-start"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="notify-start">Запись началась</label>
+                <div class="row-hint">Сообщить, что нажат «старт» и запись идёт</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="notify-start"><span class="track"></span><span class="switch-text"></span></label></div>
+            </div>
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-rec-stop"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="notify-stop">Запись останавливается</label>
+                <div class="row-hint">Сообщить, сколько секунд ещё допишется после «стоп»</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="notify-stop"><span class="track"></span><span class="switch-text"></span></label></div>
+            </div>
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-file-check"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="notify-saved">Ролик сохранён</label>
+                <div class="row-hint">Щелчок по уведомлению покажет файл в Проводнике</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="notify-saved"><span class="track"></span><span class="switch-text"></span></label></div>
+            </div>
+            <div class="row row-note">
+              <svg class="ic row-ic"><use href="#i-info"/></svg>
+              <div class="row-hint">Об ошибках записи уведомление приходит всегда</div>
+            </div>
+          </div>
+
+          <h2 class="group-title">Звук</h2>
+          <div class="card">
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-sound"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="sounds">Звуковой сигнал</label>
+                <div class="row-hint">Короткий звук при старте и остановке записи</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="sounds"><span class="track"></span><span class="switch-text"></span></label></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Хоткеи -->
+        <section class="page" data-page="hotkeys" hidden>
+          <p class="lead">Щёлкните поле и нажмите сочетание с Ctrl, Alt, Shift или Win. Esc — отмена.</p>
+          <div class="card">
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-rec-start"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="hk-start">Начать запись</label>
+                <div class="row-hint">В ролик попадёт и запас «до»</div>
+                <div class="hk-warn" data-for="hk-start"></div>
+              </div>
+              <div class="row-ctl"><input id="hk-start" class="hotkey lockable" readonly></div>
+            </div>
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-rec-stop"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="hk-stop">Остановить запись</label>
+                <div class="row-hint">После него допишется запас «после»</div>
+                <div class="hk-warn" data-for="hk-stop"></div>
+              </div>
+              <div class="row-ctl"><input id="hk-stop" class="hotkey lockable" readonly></div>
+            </div>
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-presets"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="hk-next">Следующий пресет</label>
+                <div class="row-hint">Делает активным следующий пресет по кругу</div>
+                <div class="hk-warn" data-for="hk-next"></div>
+              </div>
+              <div class="row-ctl"><input id="hk-next" class="hotkey lockable" readonly></div>
+            </div>
+          </div>
+          <div class="err block" data-field="hotkeys"></div>
+        </section>
+
+        <!-- Общие -->
+        <section class="page" data-page="general" hidden>
+          <div class="card">
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-contrast"/></svg>
+              <div class="row-text">
+                <span class="row-label" id="theme-label">Тема</span>
+                <div class="row-hint">«Системная» — как в Windows</div>
+              </div>
+              <div class="row-ctl">
+                <div class="segmented" role="radiogroup" aria-labelledby="theme-label" id="theme">
+                  <label class="seg"><input type="radio" name="theme" value="system"><svg class="ic"><use href="#i-contrast"/></svg><span>Системная</span></label>
+                  <label class="seg"><input type="radio" name="theme" value="light"><svg class="ic"><use href="#i-sun"/></svg><span>Светлая</span></label>
+                  <label class="seg"><input type="radio" name="theme" value="dark"><svg class="ic"><use href="#i-moon"/></svg><span>Тёмная</span></label>
+                </div>
+              </div>
+            </div>
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-power"/></svg>
+              <div class="row-text">
+                <label class="row-label" for="autostart">Автозапуск</label>
+                <div class="row-hint">Запускать Screen Record вместе с Windows</div>
+              </div>
+              <div class="row-ctl"><label class="switch"><input type="checkbox" role="switch" id="autostart" class="lockable"><span class="track"></span><span class="switch-text"></span></label></div>
+            </div>
+            <div class="row">
+              <svg class="ic row-ic"><use href="#i-log"/></svg>
+              <div class="row-text">
+                <span class="row-label">Журнал</span>
+                <div class="row-hint path" id="log-path"></div>
+                <div class="err" id="log-err"></div>
+              </div>
+              <div class="row-ctl"><button type="button" id="open-log" class="btn">Открыть папку</button></div>
+            </div>
+          </div>
+        </section>
       </div>
-      <div class="err" data-field="pre_roll"></div>
-      <div class="err" data-field="post_roll"></div>
+    </main>
+  </div>
 
-      <div class="row">
-        <label for="fps">Кадров/с:</label>
-        <input id="fps" type="number" min="1" max="60" step="1">
-        <label class="gap"><input id="cursor" type="checkbox"> Записывать курсор</label>
-      </div>
-      <div class="err" data-field="fps"></div>
-
-      <div class="row">
-        <span>Папка:</span>
-        <span id="dir" class="path"></span>
-        <button id="pick-dir">Выбрать…</button>
-      </div>
-
-      <div class="row hotkeys">
-        <span>Хоткеи:</span>
-        <label for="hk-start">старт</label>
-        <span class="hk"><input id="hk-start" class="hotkey" readonly><span class="hk-warn" data-for="hk-start"></span></span>
-        <label for="hk-stop">стоп</label>
-        <span class="hk"><input id="hk-stop" class="hotkey" readonly><span class="hk-warn" data-for="hk-stop"></span></span>
-        <label for="hk-next">след. пресет</label>
-        <span class="hk"><input id="hk-next" class="hotkey" readonly><span class="hk-warn" data-for="hk-next"></span></span>
-      </div>
-      <div class="err" data-field="hotkeys"></div>
-    </section>
-
-    <div class="row footer">
-      <label><input id="autostart" type="checkbox"> Запускать вместе с Windows</label>
-      <span class="spacer"></span>
-      <span id="status" class="status"></span>
-      <button id="save" class="primary">Сохранить</button>
-    </div>
-  </main>
-
-  <dialog id="editor">
+  <dialog id="editor" class="dialog">
     <form id="editor-form" method="dialog">
-      <h3 id="ed-title"></h3>
+      <div class="dialog-body">
+        <h2 id="ed-title" class="dialog-title"></h2>
 
-      <div id="ed-windows" class="ed-part" hidden>
-        <div class="row">
-          <span>Открытые окна</span>
-          <span class="spacer"></span>
-          <button type="button" id="ed-refresh">Обновить</button>
+        <div id="ed-windows" class="ed-part" hidden>
+          <div class="field-head">
+            <span class="field-label">Открытые окна</span>
+            <button type="button" id="ed-refresh" class="btn subtle small"><svg class="ic"><use href="#i-refresh"/></svg><span>Обновить</span></button>
+          </div>
+          <ul id="ed-window-list" class="window-list"></ul>
         </div>
-        <ul id="ed-window-list" class="window-list"></ul>
-      </div>
 
-      <div class="row">
-        <label for="ed-name">Название пресета</label>
-        <input id="ed-name" class="wide">
-      </div>
-
-      <div id="ed-window-fields" class="ed-part" hidden>
-        <div class="row">
-          <label for="ed-exe">Программа</label>
-          <input id="ed-exe" class="wide" readonly>
+        <div class="field">
+          <label class="field-label" for="ed-name">Название пресета</label>
+          <input id="ed-name" class="text-input" autocomplete="off">
         </div>
-        <div class="row">
-          <label for="ed-title-part">Часть заголовка</label>
-          <input id="ed-title-part" class="wide">
-        </div>
-        <div id="ed-count" class="muted"></div>
-      </div>
 
-      <div id="ed-monitor-fields" class="ed-part" hidden>
-        <div class="row">
-          <label for="ed-monitor">Монитор</label>
-          <select id="ed-monitor" class="wide"></select>
+        <div id="ed-window-fields" class="ed-part" hidden>
+          <div class="field-pair">
+            <div class="field">
+              <label class="field-label" for="ed-exe">Программа</label>
+              <input id="ed-exe" class="text-input" readonly>
+            </div>
+            <div class="field">
+              <label class="field-label" for="ed-title-part">Часть заголовка</label>
+              <input id="ed-title-part" class="text-input" autocomplete="off">
+            </div>
+          </div>
+          <div id="ed-count" class="count"></div>
         </div>
-      </div>
 
-      <div id="ed-region-fields" class="ed-part" hidden>
-        <div class="row">
-          <span>Область:</span>
-          <span id="ed-rect" class="muted"></span>
-          <span class="spacer"></span>
-          <button type="button" id="ed-pick-region">Выделить область…</button>
+        <div id="ed-monitor-fields" class="ed-part field" hidden>
+          <label class="field-label" for="ed-monitor">Монитор</label>
+          <div class="select-wrap"><select id="ed-monitor" class="text-input"></select><svg class="ic"><use href="#i-chevron"/></svg></div>
         </div>
-      </div>
 
-      <div id="ed-error" class="err"></div>
-      <div class="row footer">
-        <span class="spacer"></span>
-        <button type="button" id="ed-cancel">Отмена</button>
-        <button type="submit" id="ed-ok" class="primary">ОК</button>
+        <div id="ed-region-fields" class="ed-part field" hidden>
+          <span class="field-label">Область</span>
+          <div class="region-box">
+            <svg class="ic"><use href="#i-crop"/></svg>
+            <span id="ed-rect"></span>
+            <button type="button" id="ed-pick-region" class="btn">Выделить область…</button>
+          </div>
+        </div>
+
+        <div id="ed-error" class="err block"></div>
+      </div>
+      <div class="dialog-foot">
+        <button type="submit" id="ed-ok" class="btn accent">Сохранить</button>
+        <button type="button" id="ed-cancel" class="btn">Отмена</button>
       </div>
     </form>
   </dialog>
 
-  <script src="settings.js"></script>
+  <dialog id="confirm" class="dialog narrow">
+    <form id="confirm-form" method="dialog">
+      <div class="dialog-body">
+        <h2 class="dialog-title">Удалить пресет?</h2>
+        <p id="confirm-text" class="dialog-text"></p>
+      </div>
+      <div class="dialog-foot">
+        <button type="submit" value="yes" class="btn danger">Удалить</button>
+        <button type="submit" value="no" class="btn" autofocus>Отмена</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="settings/core.js"></script>
+  <script src="settings/autosave.js"></script>
+  <script src="settings/nav.js"></script>
+  <script src="settings/fields.js"></script>
+  <script src="settings/presets.js"></script>
+  <script src="settings/main.js"></script>
 </body>
 </html>

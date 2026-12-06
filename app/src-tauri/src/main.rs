@@ -58,6 +58,9 @@ fn main() {
             commands::get_hotkey_status,
             commands::get_state,
             commands::save_settings,
+            commands::save_ui_settings,
+            commands::get_log_path,
+            commands::open_log_folder,
             commands::list_windows,
             commands::count_matches,
             commands::list_monitors,
@@ -107,6 +110,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     ));
     // Before the engine starts, so the first recording finds the pill.
     indicator::create(app);
+    commands::apply_theme(app, settings.theme);
 
     let deps = EngineDeps {
         capture: {

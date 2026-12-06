@@ -4,8 +4,9 @@ use crate::hotkeys::{self, HotkeyStatus};
 use crate::state::{lock, sanitize, AppState, RegionPick};
 use serde::{Deserialize, Serialize};
 use sr_core::{
-    buffer_memory_estimate_bytes, match_window, suggest_title_part, Command, MatchResult,
-    MonitorInfo, PresetTarget, Rect, Settings, SettingsError, WindowInfo, WindowSystem,
+    buffer_memory_estimate_bytes, match_window, suggest_title_part, Command, Indication,
+    MatchResult, MonitorInfo, PresetTarget, Rect, Settings, SettingsError, Theme, WindowInfo,
+    WindowSystem,
 };
 use sr_win::WinWindowSystem;
 use std::path::PathBuf;
@@ -201,6 +202,45 @@ pub fn css_to_physical(css: CssRect, dpr: f64, mon_w: u32, mon_h: u32) -> Option
     })
 }
 
+/// Puts new indication and theme into `s`, leaving every other field alone.
+pub fn merge_ui_settings(s: &mut Settings, indication: Indication, theme: Theme) {
+    s.indication = indication;
+    s.theme = theme;
+}
+
+/// The window theme for `t`; `None` follows Windows.
+pub fn theme_to_tauri(t: Theme) -> Option<tauri::Theme> {
+    match t {
+        Theme::System => None,
+        Theme::Light => Some(tauri::Theme::Light),
+        Theme::Dark => Some(tauri::Theme::Dark),
+    }
+}
+
+/// Stores indication and theme in the shared settings and the settings file.
+/// Allowed while recording: neither is used by the engine, which is not told.
+pub fn store_ui_settings(
+    state: &AppState,
+    indication: Indication,
+    theme: Theme,
+) -> Result<(), String> {
+    let mut s = lock(&state.settings).clone();
+    merge_ui_settings(&mut s, indication, theme);
+    s.save(&state.settings_path)
+        .map_err(|e| format!("Не удалось сохранить настройки: {e}"))?;
+    *lock(&state.settings) = s;
+    Ok(())
+}
+
+/// Applies the theme to every open window (settings, pill, region picker).
+pub fn apply_theme(app: &AppHandle, theme: Theme) {
+    for w in app.webview_windows().values() {
+        if let Err(e) = w.set_theme(theme_to_tauri(theme)) {
+            log::warn!("set theme of {}: {e}", w.label());
+        }
+    }
+}
+
 // ---- commands ----
 
 #[tauri::command]
@@ -249,6 +289,52 @@ pub fn save_settings(
     crate::indicator::settings_changed(&app);
     crate::tray::refresh(&app);
     Ok(status)
+}
+
+/// Saves the indication and theme settings. Unlike [`save_settings`], works
+/// during a recording: the pill, toasts and sounds read them live.
+#[tauri::command]
+pub fn save_ui_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    indication: Indication,
+    theme: Theme,
+) -> Result<(), String> {
+    store_ui_settings(&state, indication, theme)?;
+    apply_theme(&app, theme);
+    crate::indicator::settings_changed(&app);
+    Ok(())
+}
+
+/// Path of the diagnostics log, shown in the settings window.
+#[tauri::command]
+pub fn get_log_path(state: State<'_, AppState>) -> PathBuf {
+    log_dir(&state).map_or_else(PathBuf::new, |d| crate::logfile::log_path(&d))
+}
+
+/// Opens the folder of the diagnostics log in Explorer, with the log selected
+/// when it exists.
+#[tauri::command]
+pub fn open_log_folder(state: State<'_, AppState>) -> Result<(), String> {
+    let dir = log_dir(&state).ok_or_else(|| "Папка журнала не найдена".to_string())?;
+    let log = crate::logfile::log_path(&dir);
+    // Explorer understands only backslashes.
+    let win_path = |p: &std::path::Path| p.display().to_string().replace('/', "\\");
+    let mut cmd = std::process::Command::new("explorer.exe");
+    if log.is_file() {
+        cmd.arg(format!("/select,{}", win_path(&log)));
+    } else {
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Не удалось открыть папку: {e}"))?;
+        cmd.arg(win_path(&dir));
+    }
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Не удалось открыть Проводник: {e}"))
+}
+
+/// The log lives next to the settings file.
+fn log_dir(state: &AppState) -> Option<PathBuf> {
+    state.settings_path.parent().map(PathBuf::from)
 }
 
 #[tauri::command]
@@ -320,6 +406,7 @@ pub async fn pick_region(app: AppHandle, device_name: String) -> Result<Option<R
         .find(|m| m.device_name == device_name)
         .ok_or_else(|| "Монитор не найден".to_string())?;
     let st = app.state::<AppState>();
+    let theme = theme_to_tauri(lock(&st.settings).theme);
     let (tx, rx) = oneshot::channel();
     {
         let mut pick = lock(&st.region_pick);
@@ -341,6 +428,7 @@ pub async fn pick_region(app: AppHandle, device_name: String) -> Result<Option<R
             .resizable(false)
             .always_on_top(true)
             .skip_taskbar(true)
+            .theme(theme)
             .visible(false)
             .build();
     let win = match built {
@@ -407,7 +495,85 @@ pub fn region_closed(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sr_core::{Preset, WindowId};
+    use sr_core::{Corner, Preset, WindowId};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{mpsc, Arc, Mutex};
+
+    fn ui_indication() -> Indication {
+        Indication {
+            overlay: false,
+            overlay_corner: Corner::BottomLeft,
+            notify_start: false,
+            notify_stop: true,
+            notify_saved: false,
+            sounds: true,
+        }
+    }
+
+    #[test]
+    fn merge_ui_settings_changes_only_indication_and_theme() {
+        let before = Settings {
+            presets: vec![monitor_preset()],
+            fps: 24,
+            pre_roll_secs: 7,
+            ..Settings::default()
+        };
+        let mut s = before.clone();
+        merge_ui_settings(&mut s, ui_indication(), Theme::Dark);
+        assert_eq!(s.indication, ui_indication());
+        assert_eq!(s.theme, Theme::Dark);
+        let expected = Settings {
+            indication: ui_indication(),
+            theme: Theme::Dark,
+            ..before
+        };
+        assert_eq!(
+            serde_json::to_value(&s).unwrap(),
+            serde_json::to_value(&expected).unwrap()
+        );
+    }
+
+    #[test]
+    fn theme_maps_to_window_theme() {
+        assert_eq!(theme_to_tauri(Theme::System), None);
+        assert_eq!(theme_to_tauri(Theme::Light), Some(tauri::Theme::Light));
+        assert_eq!(theme_to_tauri(Theme::Dark), Some(tauri::Theme::Dark));
+    }
+
+    #[test]
+    fn ui_settings_saved_while_recording_without_telling_the_engine() {
+        let dir = std::env::temp_dir().join(format!("sr-ui-test-{}", uuid::Uuid::new_v4()));
+        let path = dir.join("settings.json");
+        let (tx, rx) = mpsc::channel();
+        let current = Settings {
+            fps: 24,
+            ..Settings::default()
+        };
+        let state = AppState {
+            tx,
+            settings: Arc::new(Mutex::new(current.clone())),
+            settings_path: path.clone(),
+            recording: Arc::new(AtomicBool::new(true)),
+            rec_state: Arc::new(Mutex::new(sr_core::RecState::Recording)),
+            engine: Mutex::new(None),
+            watcher: Mutex::new(None),
+            hotkey_status: Mutex::new(Default::default()),
+            region_pick: Mutex::new(None),
+        };
+
+        store_ui_settings(&state, ui_indication(), Theme::Light).unwrap();
+
+        let shared = lock(&state.settings).clone();
+        assert_eq!(shared.indication, ui_indication());
+        assert_eq!(shared.theme, Theme::Light);
+        assert_eq!(shared.fps, 24);
+        let on_disk = Settings::load(&path);
+        assert_eq!(on_disk.indication, ui_indication());
+        assert_eq!(on_disk.theme, Theme::Light);
+        assert_eq!(on_disk.fps, 24);
+        assert!(rx.try_recv().is_err(), "the engine is not told");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn field_names(s: &Settings) -> Vec<&'static str> {
         field_errors(s).iter().map(|e| e.field).collect()

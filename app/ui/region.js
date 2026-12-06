@@ -1,6 +1,7 @@
 // Region picker overlay: covers exactly one monitor. Reports the selected
 // rectangle in CSS pixels plus devicePixelRatio; the Rust side converts it to
 // physical pixels, clamps it to the monitor and rejects anything below 64×64.
+// The hint and size label follow the app theme (settings/theme.js).
 'use strict';
 
 const { invoke } = window.__TAURI__.core;
@@ -113,5 +114,10 @@ window.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   finish(null);
 });
+
+// Theme of the settings window; the overlay works without it.
+invoke('get_settings')
+  .then((s) => PageTheme.set(s.theme))
+  .catch(() => {});
 
 draw();
