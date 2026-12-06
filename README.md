@@ -1,12 +1,12 @@
-# Backreel
+# Screen Replay
 
-Backreel is a screen recorder for Windows that remembers what just happened. It keeps a rolling pre-roll buffer in memory, so when you press the "Start recording" hotkey the clip begins N seconds *before* the press. After "Stop recording" it keeps recording for M more seconds (the post-roll tail), so the moment you wanted is not lost.
+Screen Replay is a screen recorder for Windows that remembers what just happened. It keeps a rolling pre-roll buffer in memory, so when you press the "Start recording" hotkey the clip begins N seconds *before* the press. After "Stop recording" it keeps recording for M more seconds (the post-roll tail), so the moment you wanted is not lost.
 
 It is a small tray app built with Rust and Tauri 2. Clips are saved as MP4 (H.264, no audio).
 
 ## Features
 
-- **Three kinds of target, saved as presets:** a single window, a screen region, or a whole monitor. Exactly one preset is active. Backreel never guesses: if a window preset matches no window, or more than one, it tells you and records nothing.
+- **Three kinds of target, saved as presets:** a single window, a screen region, or a whole monitor. Exactly one preset is active. Screen Replay never guesses: if a window preset matches no window, or more than one, it tells you and records nothing.
 - **Pre-roll and post-roll:** up to 300 s each, shared by all presets. Set either to 0 to turn it off; with a pre-roll of 0 nothing is captured while you are not recording.
 - **Global hotkeys:** start, stop and switch to the next preset (defaults `Ctrl+Shift+F9`, `Ctrl+Shift+F10` and `Ctrl+Shift+F11`), all configurable.
 - **Recording indicators:** a small on-screen pill shows "REC", the post-roll countdown and "Saved". The pill is excluded from screen capture, so it never ends up in your clips. Optional toast notifications (started, stopping, saved) and optional start/stop sounds.
@@ -17,7 +17,7 @@ It is a small tray app built with Rust and Tauri 2. Clips are saved as MP4 (H.26
 - **Crash-tolerant files:** clips are written as fragmented MP4, so a crash or power loss leaves a playable file that lacks at most the last second or two.
 - Settings changes are saved automatically. Autostart with Windows is available and off by default.
 
-Backreel does not record audio.
+Screen Replay does not record audio.
 
 ## Requirements
 
@@ -38,9 +38,9 @@ Build the release app and the NSIS installer:
 cargo tauri build
 ```
 
-The installer is written to `target/release/bundle/nsis/Backreel_<version>_x64-setup.exe`.
+The installer is written to `target/release/bundle/nsis/Screen Replay_<version>_x64-setup.exe`.
 
-Backreel stores its settings in `%APPDATA%\ScreenRecord\settings.json` (the folder name is kept for compatibility) and writes a diagnostic log next to it. Clips go to `%USERPROFILE%\Videos\ScreenRecord` by default.
+Screen Replay stores its settings in `%APPDATA%\ScreenRecord\settings.json` (the folder name is kept for compatibility) and writes a diagnostic log next to it. Clips go to `%USERPROFILE%\Videos\ScreenRecord` by default.
 
 ## Tests
 

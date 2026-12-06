@@ -1,22 +1,22 @@
-# Backreel acceptance checklist
+# Screen Replay acceptance checklist
 
 Legend: [x] verified automatically by Claude; [ ] verified by the user.
 
 ## Build and automated checks
 - [x] `cargo fmt --all`, `cargo clippy --workspace --all-targets` and `--release`: no warnings.
 - [x] `cargo test --workspace`: all tests green (61 app + 103 sr-core + 34 engine + 23 sr-win, 1 ignored + 5 capture + 6 display + 7 encoder + 4 thumbnail + 5 windows_list).
-- [x] `cargo tauri build`: the NSIS installer was built (path from the repository root) `target/release/bundle/nsis/Backreel_0.1.0_x64-setup.exe` (2.39 MiB). The installer was NOT run on this machine.
+- [x] `cargo tauri build`: the NSIS installer was built (path from the repository root) `target/release/bundle/nsis/Screen Replay_0.1.0_x64-setup.exe` (2.39 MiB). The installer was NOT run on this machine.
 - [x] The release build uses the AUMID `com.screenrecord.app`, the debug build uses the PowerShell AUMID (checked in the code and by building both profiles).
 
 ## Installer
-- [ ] Verified by the user: installing from `Backreel_0.1.0_x64-setup.exe` finishes without errors, and a "Backreel" shortcut appears in the Start menu.
+- [ ] Verified by the user: installing from `Screen Replay_0.1.0_x64-setup.exe` finishes without errors, and a "Screen Replay" shortcut appears in the Start menu.
 - [ ] Verified by the user: launching from the Start menu puts an icon in the tray, and the settings window opens from the tray.
 - [ ] Verified by the user: uninstalling through "Apps" removes the app and the shortcut.
 - [ ] Verified by the user: the first launch (no `%APPDATA%\ScreenRecord\settings.json`, or no presets in it) opens the settings window right away.
 - [ ] Verified by the user: the diagnostic log is written to `%APPDATA%\ScreenRecord\screen-record.log` (at 1 MB it is rotated to `screen-record.log.old`).
 
 ## Notifications and playback
-- [ ] Verified by the user: the toast is shown under the name "Backreel"; clicking it opens File Explorer with the file selected. Release toasts appear only for the installed app (a Start menu shortcut is required); an exe launched straight from `target/` shows no toasts, which is not a defect.
+- [ ] Verified by the user: the toast is shown under the name "Screen Replay"; clicking it opens File Explorer with the file selected. Release toasts appear only for the installed app (a Start menu shortcut is required); an exe launched straight from `target/` shows no toasts, which is not a defect.
 - [ ] Verified by the user: the clip plays in Movies & TV, Edge and Chrome.
 - [ ] Verified by the user: the duration in the file properties (File Explorer / Movies & TV) matches the expected N + recording + M to within one frame (one frame shorter is a known quirk, not a defect).
 - [ ] Verified by the user: after the process is killed in the middle of a recording, the file still opens and plays.

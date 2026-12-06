@@ -2,7 +2,7 @@
 name = "screen-record"
 version = "0.1.0"
 edition = "2021"
-description = "Backreel tray app"
+description = "Screen Replay tray app"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -80,7 +80,7 @@
   "ui.ed.title_part": "Title contains",
   "ui.ed.windows": "Open windows",
   "ui.general.autostart": "Start with Windows",
-  "ui.general.autostart_hint": "Start Backreel when Windows starts",
+  "ui.general.autostart_hint": "Start Screen Replay when Windows starts",
   "ui.general.language": "Language",
   "ui.general.language_hint": "System uses the Windows display language",
   "ui.general.log": "Log",
@@ -182,7 +182,7 @@
   "ui.theme.system": "System",
   "ui.unit.fps": "fps",
   "ui.unit.sec": "s",
-  "window.indicator": "Backreel indicator",
+  "window.indicator": "Screen Replay indicator",
   "window.region_picker": "Select region",
-  "window.settings": "Backreel settings"
+  "window.settings": "Screen Replay settings"
 }

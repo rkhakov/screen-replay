@@ -80,7 +80,7 @@
   "ui.ed.title_part": "Часть заголовка",
   "ui.ed.windows": "Открытые окна",
   "ui.general.autostart": "Автозапуск",
-  "ui.general.autostart_hint": "Запускать Backreel вместе с Windows",
+  "ui.general.autostart_hint": "Запускать Screen Replay вместе с Windows",
   "ui.general.language": "Язык",
   "ui.general.language_hint": "«Системный» — как в Windows",
   "ui.general.log": "Журнал",
@@ -182,7 +182,7 @@
   "ui.theme.system": "Системная",
   "ui.unit.fps": "к/с",
   "ui.unit.sec": "с",
-  "window.indicator": "Backreel — индикатор",
+  "window.indicator": "Screen Replay — индикатор",
   "window.region_picker": "Выбор области",
-  "window.settings": "Backreel — настройки"
+  "window.settings": "Screen Replay — настройки"
 }

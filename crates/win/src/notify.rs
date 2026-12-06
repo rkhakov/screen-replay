@@ -12,7 +12,7 @@ use tauri_winrt_notification::Toast;
 /// App id to use until the app is installed with its own AppUserModelID.
 pub const POWERSHELL_APP_ID: &str = Toast::POWERSHELL_APP_ID;
 
-const TITLE: &str = "Backreel";
+const TITLE: &str = "Screen Replay";
 
 /// [`Notifier`] showing Windows toasts. Failures are logged, never fatal.
 #[derive(Debug, Clone)]

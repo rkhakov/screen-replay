@@ -1,4 +1,4 @@
-//! Backreel tray application: wires the sr-core engine to the Windows
+//! Screen Replay tray application: wires the sr-core engine to the Windows
 //! implementations from sr-win, the tray menu and global hotkeys.
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]

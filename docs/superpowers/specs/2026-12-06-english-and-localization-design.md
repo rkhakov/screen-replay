@@ -3,7 +3,7 @@
 Date: 2026-12-06. Builds on the earlier specs in this folder.
 
 ## Why
-Backreel is going to be open source. The owner wants English as the project language so that others can contribute and maintain it. The app itself should speak English by default and still offer Russian.
+Screen Replay is going to be open source. The owner wants English as the project language so that others can contribute and maintain it. The app itself should speak English by default and still offer Russian.
 
 ## Goals
 - The app UI is available in English (default) and Russian. This covers:

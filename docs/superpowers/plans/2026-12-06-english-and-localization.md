@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** The Backreel app speaks English by default and Russian on demand, with a Language setting. The repo's docs are in English, with a new README.
+**Goal:** The Screen Replay app speaks English by default and Russian on demand, with a Language setting. The repo's docs are in English, with a new README.
 
 **Architecture:** One flat string map per language lives in `locales/*.json` at the repo root. `sr_core::i18n` embeds the maps and resolves keys for Rust code. The UI gets the active map through a `get_strings` command and fills `data-i18n` attributes plus `t()` calls. A Language setting (`system|en|ru`) switches everything live, like the theme.
 
@@ -19,7 +19,7 @@
 - `Settings.language`: serde default `"system"`; values serialize as `system|en|ru`. Old settings.json files load unchanged.
 - System language means Russian when the primary language of `GetUserDefaultUILanguage()` is `0x19` (LANG_RUSSIAN), otherwise English.
 - A language change applies live, with no restart: tray menu, tooltip, open pages, and later notifications. It is saved through the same channel as the theme (`save_ui_settings`), so it works during recording.
-- Natural, short English in Windows 11 style: sentence case and no trailing periods on labels. The app name is "Backreel".
+- Natural, short English in Windows 11 style: sentence case and no trailing periods on labels. The app name is "Screen Replay".
 - No external network assets; keep the existing CSP and the `core:default` capability.
 - Engine logic, capture, encoder and muxer behaviour are untouched; only their user-visible strings change.
 - Must stay clean: `cargo test --workspace`, `cargo fmt --all`, `cargo clippy --workspace --all-targets` with no warnings.
@@ -140,7 +140,7 @@
   - the Russian parts of `docs/superpowers/plans/2026-12-06-screen-record.md` and `docs/superpowers/plans/2026-12-06-indication-and-settings-ui.md`.
 
 - [ ] **Step 1: write `README.md`.** Sections:
-  - **What Backreel is:** a Windows recorder that keeps a rolling pre-roll, so a hotkey saves what already happened, plus a post-roll tail.
+  - **What Screen Replay is:** a Windows recorder that keeps a rolling pre-roll, so a hotkey saves what already happened, plus a post-roll tail.
   - **Features:** window/region/monitor presets, hotkeys, pre/post-roll, the recording pill excluded from capture, notifications, sounds, tray states, themes, languages, window picker with previews. No audio.
   - **Requirements:** Windows 10 2004+ / 11.
   - **Build and run:** Rust toolchain, `cargo tauri dev`, `cargo tauri build`; the installer path.
