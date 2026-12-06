@@ -295,7 +295,12 @@ impl Engine {
                     NoticeKind::PresetFound => Notice::PresetFound(self.preset_name()),
                     NoticeKind::SwitchBlocked => Notice::SwitchBlocked,
                     NoticeKind::Minimized => Notice::Minimized,
-                    NoticeKind::WindowClosed => Notice::WindowClosed(self.preset_name()),
+                    NoticeKind::WindowClosed => match self.settings.active().map(|p| &p.target) {
+                        Some(PresetTarget::Window { .. }) | None => {
+                            Notice::WindowClosed(self.preset_name())
+                        }
+                        Some(_) => Notice::MonitorUnavailable(self.preset_name()),
+                    },
                     NoticeKind::ResizeRestart => Notice::ResizeRestart,
                 };
                 self.notify(n);

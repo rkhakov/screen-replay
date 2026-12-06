@@ -938,3 +938,26 @@ fn file_synced_per_fragment() {
     assert_eq!(h.saved_count(), 1);
     assert!(h.files.syncs() > during, "finish synced");
 }
+
+#[test]
+fn lost_monitor_target_not_called_window() {
+    let p = Preset {
+        id: uuid::Uuid::new_v4(),
+        name: "Экран".into(),
+        target: PresetTarget::Monitor {
+            device_name: "\\\\.\\DISPLAY1".into(),
+            width: 1280,
+            height: 720,
+        },
+    };
+    let mut h = H::with_monitors(settings(5, 1, vec![p]), vec![], vec![monitor()]);
+    assert_eq!(h.notes.take(), vec![Notice::PresetFound("Экран".into())]);
+    h.frame = Some((1280, 720));
+    h.run(0.5);
+    h.capture(CaptureEvent::Closed);
+    assert_eq!(
+        h.notes.take(),
+        vec![Notice::MonitorUnavailable("Экран".into())]
+    );
+    assert_eq!(h.state(), RecState::NoTarget);
+}

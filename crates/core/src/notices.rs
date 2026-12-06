@@ -22,6 +22,8 @@ pub enum Notice {
     /// No encoder could be created: nothing is buffered until a retry succeeds.
     EncoderUnavailable,
     MonitorChanged(String),
+    /// The monitor of a Monitor/Region preset went away while bound.
+    MonitorUnavailable(String),
     NoPresets,
     /// Hotkeys that could not be registered, joined with ", ".
     HotkeyBusy(String),
@@ -51,6 +53,7 @@ impl Notice {
             Notice::MonitorChanged(n) => {
                 format!("Монитор пресета «{n}» изменился — настройте заново")
             }
+            Notice::MonitorUnavailable(n) => format!("Монитор пресета «{n}» недоступен"),
             Notice::NoPresets => "Нет активного пресета — создайте его в настройках".into(),
             Notice::HotkeyBusy(keys) => format!("Хоткей занят: {keys}"),
         }
@@ -117,6 +120,10 @@ mod tests {
         assert_eq!(
             Notice::MonitorChanged("X".into()).text(),
             "Монитор пресета «X» изменился — настройте заново"
+        );
+        assert_eq!(
+            Notice::MonitorUnavailable("X".into()).text(),
+            "Монитор пресета «X» недоступен"
         );
         assert_eq!(
             Notice::NoPresets.text(),
