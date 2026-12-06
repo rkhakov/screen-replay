@@ -1,3 +1,7 @@
 target/
 app/src-tauri/gen/
 .superpowers/
+
+# Local development-process notes (superpowers specs/plans, acceptance runs)
+docs/superpowers/
+docs/acceptance.md

@@ -29,11 +29,29 @@ Screen Replay does not record audio.
 **macOS**
 
 - macOS 14 (Sonoma) or later, on Apple Silicon or Intel. The window picker previews need `SCScreenshotManager`, which arrived in macOS 14.
-- The Screen Recording permission (see "For friends" below). Screen Replay runs as a menu-bar app with no Dock icon.
+- The Screen Recording permission (see "Install" below). Screen Replay runs as a menu-bar app with no Dock icon.
 - Window presets see the windows of the current Space only. A window on another Space, or an app in full screen, counts as minimized (or as not found) until you switch to its Space.
 - To build from source: the Rust toolchain (stable) installed with `rustup`, the Xcode Command Line Tools (`xcode-select --install`), and the Tauri CLI (`cargo install tauri-cli --version "^2" --locked`; release builds use 2.13.0). Full Xcode is not needed.
 
-## Build and run
+## Install
+
+Download the latest installer from the [Releases page](https://github.com/rkhakov/screen-replay/releases).
+
+**Windows.** Run `Screen-Replay_<version>_x64-setup.exe`. The installer is not code-signed, so SmartScreen may warn about an unknown publisher: click More info → Run anyway. Screen Replay starts in the system tray.
+
+**macOS.**
+
+1. Open `Screen-Replay_<version>_universal.dmg` and drag Screen Replay to Applications.
+2. The app is not notarized by Apple, so macOS blocks the first launch. Use one of these:
+   - Any macOS version: open Terminal, run `xattr -cr "/Applications/Screen Replay.app"`, then open the app normally.
+   - macOS 15 (Sequoia) or later: open the app once and dismiss the warning. Then open System Settings → Privacy & Security, find "Screen Replay was blocked…", click Open Anyway and confirm. (On macOS 15 right-click → Open no longer works for this.)
+   - macOS 14 (Sonoma): right-click (or Control-click) the app in Applications, choose Open, then Open again in the dialog.
+3. The app appears in the menu bar. When it asks for the Screen Recording permission (or shows the banner in its settings window), click "Open System Settings", switch Screen Replay on in Privacy & Security → Screen Recording, and then click "Restart Screen Replay" in the banner. macOS applies a new permission only after the app restarts. After an update macOS may ask for the permission again.
+4. Allow notifications when macOS asks, if you want toasts.
+
+While a preset is bound and the pre-roll is above 0, the app captures the screen all the time to fill the pre-roll, so macOS shows its screen-recording indicator in the menu bar. On macOS 15 and later the system also asks from time to time whether Screen Replay may keep recording. Set the pre-roll to 0 to stop capture while you are not recording.
+
+## Build from source
 
 Run a development build from the repository root:
 
@@ -76,19 +94,7 @@ export APPLE_SIGNING_IDENTITY="Screen Replay Dev"
 CI=true cargo tauri build --target universal-apple-darwin
 ```
 
-The `APPLE_SIGNING_IDENTITY` variable overrides the `-` in `tauri.macos.conf.json`. The app is not notarized (there is no Apple Developer membership), so Gatekeeper warns on the first launch on another Mac; see below.
-
-### For friends (installing on macOS)
-
-1. Open the `.dmg` and drag Screen Replay to Applications.
-2. The first launch. The app is not notarized by Apple, so macOS blocks it at first. Use whichever of these suits you:
-   - Works on every macOS version, simplest: open Terminal (Applications → Utilities), paste `xattr -cr "/Applications/Screen Replay.app"`, press Return, then open the app normally.
-   - macOS 15 (Sequoia) or later, without Terminal: open the app once and dismiss the warning. Then open System Settings → Privacy & Security, scroll down to "Screen Replay was blocked…", click Open Anyway, and confirm with your password or Touch ID. (On macOS 15 right-click → Open no longer works for this.)
-   - macOS 14 (Sonoma): right-click (or Control-click) the app in Applications, choose Open, then Open again in the dialog.
-3. The app appears as an icon in the menu bar. When it asks for the Screen Recording permission (or shows the banner in its settings window), click "Open System Settings", switch Screen Replay on in Privacy & Security → Screen Recording, and then click "Restart Screen Replay" in the banner. macOS applies a new permission only after the app restarts. After you install an update (a new build), macOS may ask for the Screen Recording permission again.
-4. Allow notifications when macOS asks, if you want toasts.
-
-While a preset is bound and the pre-roll is above 0, the app captures the screen all the time to fill the pre-roll, so macOS shows its screen-recording indicator in the menu bar. On macOS 15 and later the system also asks from time to time whether Screen Replay may keep recording. Set the pre-roll to 0 to stop capture while you are not recording.
+The `APPLE_SIGNING_IDENTITY` variable overrides the `-` in `tauri.macos.conf.json`. The app is not notarized, so Gatekeeper warns on the first launch on another Mac; see "Install" above.
 
 ### Where files go
 
@@ -102,7 +108,7 @@ On macOS the settings and the log are in `~/Library/Application Support/ScreenRe
 cargo test --workspace
 ```
 
-Please also keep `cargo fmt --all` and `cargo clippy --workspace --all-targets` free of warnings. Every pull request and every push to `main` runs fmt, clippy and the tests on Windows and macOS in GitHub Actions (`.github/workflows/ci.yml`). The manual acceptance checklist is in [`docs/acceptance.md`](docs/acceptance.md).
+Please also keep `cargo fmt --all` and `cargo clippy --workspace --all-targets` free of warnings. Every pull request and every push to `main` runs fmt, clippy and the tests on Windows and macOS in GitHub Actions (`.github/workflows/ci.yml`).
 
 ## Releases
 
@@ -113,7 +119,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-`.github/workflows/release.yml` runs the checks and tests again, builds the Windows installer (`*_x64-setup.exe`) and the universal macOS `.dmg` (Apple Silicon and Intel), and publishes both as a GitHub Release. Friends download them from the repository's Releases page. The workflow stops if the tag does not match the version in `tauri.conf.json` and `app/src-tauri/Cargo.toml`. In the file names spaces become dashes, e.g. `Screen-Replay_0.1.0_x64-setup.exe`.
+`.github/workflows/release.yml` runs the checks and tests again, builds the Windows installer (`*_x64-setup.exe`) and the universal macOS `.dmg` (Apple Silicon and Intel), and publishes both as a GitHub Release. The workflow stops if the tag does not match the version in `tauri.conf.json` and `app/src-tauri/Cargo.toml`. In the file names spaces become dashes, e.g. `Screen-Replay_0.1.0_x64-setup.exe`.
 
 To try the build without publishing, run the workflow by hand (Actions → Release → Run workflow): it builds both installers and keeps them as workflow artifacts. Re-running a tag's workflow replaces the files of the existing release.
 
@@ -127,7 +133,6 @@ To try the build without publishing, run the workflow by hand (Actions → Relea
 | `app/src-tauri` | The Tauri 2 application: tray, hotkeys, commands, window management. |
 | `app/ui` | The user interface: plain HTML, CSS and JavaScript with no bundler and no external assets. |
 | `locales` | UI strings: `en.json` (the source of truth) and `ru.json`. |
-| `docs` | Design specs, implementation plans and the acceptance checklist. |
 
 ## Adding a language
 
@@ -145,7 +150,7 @@ A missing key falls back to English, then to the key itself, so a partial transl
 
 ## Contributing
 
-Contributions are welcome. Open an issue to discuss larger changes first. Before sending a pull request, make sure that `cargo test --workspace`, `cargo fmt --all` and `cargo clippy --workspace --all-targets` pass cleanly, that user-visible text goes through the locale files rather than string literals, and that the Russian and English locale files stay in sync. Design background is in `docs/superpowers/specs`.
+Contributions are welcome. Open an issue to discuss larger changes first. Before sending a pull request, make sure that `cargo test --workspace`, `cargo fmt --all` and `cargo clippy --workspace --all-targets` pass cleanly, that user-visible text goes through the locale files rather than string literals, and that the Russian and English locale files stay in sync.
 
 ## License
 

@@ -150,5 +150,5 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --title "Screen Replay $GITHUB_REF_NAME" \
               --generate-notes \
-              --notes "Windows: run the *-setup.exe installer. macOS (14 or later, Apple Silicon and Intel): open the .dmg and drag Screen Replay to Applications; the app is not notarized, so see \"For friends\" in the README for the first launch."
+              --notes "Windows: run the *-setup.exe installer. macOS (14 or later, Apple Silicon and Intel): open the .dmg and drag Screen Replay to Applications; the app is not notarized, so see \"Install\" in the README for the first launch."
           fi
