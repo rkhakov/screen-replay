@@ -5,6 +5,7 @@
 //! calls `on_change` when the `(window, title)` set differs from the
 //! previous poll.
 use crate::windows_list::MacWindowSystem;
+use objc2::rc::autoreleasepool;
 use sr_core::platform::{WindowId, WindowSystem};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::JoinHandle;
@@ -45,9 +46,11 @@ pub fn watch_windows(on_change: impl Fn() + Send + 'static) -> anyhow::Result<Wa
 }
 
 fn run(stopped: mpsc::Receiver<()>, on_change: impl Fn()) {
-    let mut prev = snapshot();
+    let mut prev = autoreleasepool(|_| snapshot());
     while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(POLL) {
-        let next = snapshot();
+        // This thread has no run loop to drain autoreleased objects, so each
+        // poll gets its own pool.
+        let next = autoreleasepool(|_| snapshot());
         if changed(&prev, &next) {
             on_change();
         }

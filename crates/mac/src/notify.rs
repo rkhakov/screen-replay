@@ -13,7 +13,7 @@ use objc2_foundation::{ns_string, NSBundle, NSDictionary, NSError, NSString, NSU
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
     UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
-    UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 use sr_core::notices::Notice;
 use sr_core::platform::Notifier;
@@ -75,7 +75,9 @@ impl Notifier for MacNotifier {
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(TITLE));
         content.setBody(&NSString::from_str(&n.text()));
-        content.setSound(Some(&UNNotificationSound::defaultSound()));
+        // No banner sound: the app plays its own start/stop cue, and only
+        // when the user enabled it.
+        content.setSound(None);
         if let Some(path) = n.opens_file() {
             let path = NSString::from_str(&path.to_string_lossy());
             let info = NSDictionary::from_slices(&[ns_string!(PATH_KEY)], &[&*path]);

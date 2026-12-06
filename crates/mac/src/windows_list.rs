@@ -1,4 +1,5 @@
 //! Window enumeration and per-window state (`CGWindowListCopyWindowInfo`).
+use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSRunningApplication;
 use objc2_core_foundation::{
     CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect,
@@ -111,10 +112,14 @@ fn window_info(d: &Description, own_pid: i64) -> Option<WindowInfo> {
 }
 
 /// File name of the process's executable, e.g. `Safari`.
+/// Runs in its own autorelease pool: callers include threads without a run
+/// loop (the window watcher, the capture worker, blocking tasks).
 fn exe_name(pid: i32) -> Option<String> {
-    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
-    let name = app.executableURL()?.lastPathComponent()?.to_string();
-    (!name.is_empty()).then_some(name)
+    autoreleasepool(|_| {
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+        let name = app.executableURL()?.lastPathComponent()?.to_string();
+        (!name.is_empty()).then_some(name)
+    })
 }
 
 fn number(d: &Description, key: &CFString) -> Option<i64> {

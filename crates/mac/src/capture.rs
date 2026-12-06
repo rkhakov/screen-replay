@@ -9,6 +9,7 @@
 use crate::display::{pixel_size, uuid_of};
 use crate::permission::screen_capture_allowed;
 use crate::windows_list::MacWindowSystem;
+use objc2::rc::autoreleasepool;
 use screencapturekit::cm::{CMSampleBufferExt, CMSampleBufferSCExt, CMTime, SCFrameStatus};
 use screencapturekit::cv::CVPixelBufferLockFlags;
 use screencapturekit::error::SCError;
@@ -348,27 +349,36 @@ fn spawn_worker(
                 if shared.done.load(Ordering::Acquire) {
                     break;
                 }
-                let wanted = lock(&shared.size).wanted.take();
-                if let Some((w, h)) = wanted {
-                    match stream.update_configuration(&stream_config(w, h, max_fps, cursor)) {
-                        Ok(()) => lock(&shared.size).reconfigured((w, h), Instant::now()),
-                        Err(e) => {
-                            log::warn!("resize capture to {w}x{h}: {e}");
-                            lock(&shared.size).rejected = Some((w, h));
+                // A long-lived thread with no run loop: each tick drains its
+                // own autorelease pool, or objects returned autoreleased
+                // would pile up until the thread ends.
+                let gone = autoreleasepool(|_| {
+                    let wanted = lock(&shared.size).wanted.take();
+                    if let Some((w, h)) = wanted {
+                        match stream.update_configuration(&stream_config(w, h, max_fps, cursor)) {
+                            Ok(()) => lock(&shared.size).reconfigured((w, h), Instant::now()),
+                            Err(e) => {
+                                log::warn!("resize capture to {w}x{h}: {e}");
+                                lock(&shared.size).rejected = Some((w, h));
+                            }
                         }
                     }
-                }
-                // At most one window query per quiet period.
-                let now = Instant::now();
-                let quiet = now.saturating_duration_since(*lock(&shared.last_complete));
-                if now.saturating_duration_since(last_check) >= WATCHDOG_QUIET {
-                    if window_gone(quiet, alive) {
-                        shared.close();
-                        break;
+                    // At most one window query per quiet period.
+                    let now = Instant::now();
+                    let quiet = now.saturating_duration_since(*lock(&shared.last_complete));
+                    if now.saturating_duration_since(last_check) >= WATCHDOG_QUIET {
+                        if window_gone(quiet, alive) {
+                            return true;
+                        }
+                        if quiet >= WATCHDOG_QUIET {
+                            last_check = now;
+                        }
                     }
-                    if quiet >= WATCHDOG_QUIET {
-                        last_check = now;
-                    }
+                    false
+                });
+                if gone {
+                    shared.close();
+                    break;
                 }
             }
         })?;
