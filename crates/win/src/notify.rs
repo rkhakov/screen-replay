@@ -71,8 +71,8 @@ mod tests {
     #[test]
     fn explorer_arg_quotes_path_with_spaces_and_backslashes() {
         assert_eq!(
-            explorer_select_arg(Path::new("C:/Videos/Screen Record/a b.mp4")),
-            "/select,\"C:\\Videos\\Screen Record\\a b.mp4\""
+            explorer_select_arg(Path::new("C:/Videos/Screen Replay/a b.mp4")),
+            "/select,\"C:\\Videos\\Screen Replay\\a b.mp4\""
         );
     }
 

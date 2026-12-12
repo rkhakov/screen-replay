@@ -27,7 +27,7 @@ mod imp {
     /// the AppUserModelID of the Start-menu shortcut. Debug builds are not
     /// installed, so they borrow PowerShell's AppUserModelID.
     #[cfg(not(debug_assertions))]
-    pub const TOAST_APP_ID: &str = "com.screenrecord.app";
+    pub const TOAST_APP_ID: &str = "com.rkhakov.screen-replay";
     #[cfg(debug_assertions)]
     pub const TOAST_APP_ID: &str = sr_win::POWERSHELL_APP_ID;
 

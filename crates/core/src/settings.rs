@@ -192,7 +192,7 @@ impl Default for Settings {
         let output_dir = dirs::video_dir()
             .or_else(|| dirs::home_dir().map(|h| h.join("Videos")))
             .unwrap_or_else(|| PathBuf::from("Videos"))
-            .join("ScreenRecord");
+            .join("Screen Replay");
         Self {
             pre_roll_secs: 60,
             post_roll_secs: 60,
@@ -350,7 +350,7 @@ mod tests {
             ),
             ("Ctrl+Shift+F9", "Ctrl+Shift+F10", "Ctrl+Shift+F11")
         );
-        assert!(s.output_dir.ends_with("ScreenRecord"));
+        assert!(s.output_dir.ends_with("Screen Replay"));
         assert!(s.validate().is_ok());
     }
 
