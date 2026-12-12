@@ -30,11 +30,22 @@ See [Installation](docs/install.md) for other ways past the first-launch block a
 
 ## Build from source
 
-With the Rust toolchain and the Tauri CLI installed, run from the repository root:
+With the Rust toolchain and the Tauri CLI installed, run a development build from the repository root:
 
 ```
-cargo tauri dev     # development build
-cargo tauri build   # release app and installer
+cargo tauri dev
+```
+
+Build the release app and the installer on Windows:
+
+```
+cargo tauri build
+```
+
+On macOS:
+
+```
+CI=true cargo tauri build
 ```
 
 See [Build from source](docs/building.md) for prerequisites, the universal macOS build and signing.

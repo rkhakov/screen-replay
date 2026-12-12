@@ -40,6 +40,6 @@ Version 0.1.0 used the old name `ScreenRecord` for its folders and app identifie
    - Windows: from `%APPDATA%\ScreenRecord` to `%APPDATA%\Screen Replay`
    - macOS: from `~/Library/Application Support/ScreenRecord` to `~/Library/Application Support/Screen Replay`
 3. On Windows, uninstall 0.1.0 before you run the new installer. Installing over it can leave the old program behind and stop notifications from appearing.
-4. Install the new version. On macOS, grant the Screen Recording permission again and restart the app.
+4. Install the new version. On macOS, grant the Screen Recording permission again, restart the app, and allow notifications again if you want toasts. If the Screen Recording list shows two Screen Replay entries, remove the old one with the − button.
 
 Your clips stay where they are. If you copied the settings, new clips keep going to the folder set there.
