@@ -35,7 +35,10 @@ Tray screen recorder with a pre-roll buffer. Rust + Tauri 2, Windows and macOS.
 ## Conventions
 
 - Commits: `type(scope): summary`, e.g. `fix(mac): …`. Scopes: core, win, mac, app, ui.
+  Leave the scope out for repo-wide, docs and CI changes.
 - Docs and code comments are in English.
+- Don't comment every line or function. Add a comment only for something
+  important that the code can't show: a reason, a constraint, an OS quirk.
 - `docs/superpowers/` and `docs/acceptance.md` are local notes; don't commit them.
 
 ## Read when needed

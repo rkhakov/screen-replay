@@ -30,3 +30,16 @@ Download the latest installer from the [Releases page](https://github.com/rkhako
 4. Allow notifications when macOS asks, if you want toasts.
 
 While a preset is bound and the pre-roll is above 0, the app captures the screen all the time to fill the pre-roll, so macOS shows its screen-recording indicator in the menu bar. On macOS 15 and later the system also asks from time to time whether Screen Replay may keep recording. Set the pre-roll to 0 to stop capture while you are not recording.
+
+## Upgrading from 0.1.0
+
+Version 0.1.0 used the old name `ScreenRecord` for its folders and app identifier. Newer versions use `Screen Replay` and do not move the old data, so upgrade in this order:
+
+1. Quit Screen Replay from the tray or menu-bar icon.
+2. To keep your settings, copy `settings.json` from the old folder to the new one (create it if needed):
+   - Windows: from `%APPDATA%\ScreenRecord` to `%APPDATA%\Screen Replay`
+   - macOS: from `~/Library/Application Support/ScreenRecord` to `~/Library/Application Support/Screen Replay`
+3. On Windows, uninstall 0.1.0 before you run the new installer. Installing over it can leave the old program behind and stop notifications from appearing.
+4. Install the new version. On macOS, grant the Screen Recording permission again and restart the app.
+
+Your clips stay where they are. If you copied the settings, new clips keep going to the folder set there.

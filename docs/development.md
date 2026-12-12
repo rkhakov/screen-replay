@@ -30,7 +30,7 @@ UI texts live in flat `key → text` JSON files in `locales/`, with `{name}` pla
 3. In `crates/core/src/settings.rs`, add a variant to the `Language` setting enum and its value to the `lenient_enum!(Language { … })` line.
 4. In `app/src-tauri/src/state.rs`, map the new `Language` variant to the new `Lang` in `resolve_lang_with`.
 5. In `app/ui/index.html`, add a radio to the Language choice in Settings → General, with `value="xx"` and the language's name written in that language.
-6. For "System" to pick the new language, extend the system-language check: `ui_language_is_russian` in `crates/win/src/display.rs` only tells Russian from everything else, so it has to report the new language too, and `resolve_lang_with` has to use it.
+6. For "System" to pick the new language, extend the system-language check on both platforms: `ui_language_is_russian` in `crates/win/src/display.rs` and in `crates/mac/src/display.rs` only tells Russian from everything else. Both have to report the new language too, as do their `system_language_is_russian` wrappers in `app/src-tauri/src/platform.rs` (one per platform), and `resolve_lang_with` has to use it.
 7. Run `cargo test --workspace`. The parity tests check every language in `Lang::ALL` against English: a test fails if a locale file is missing a key, has an extra one, or uses different placeholders.
 
 A missing key falls back to English, then to the key itself, so a partial translation never crashes the app.

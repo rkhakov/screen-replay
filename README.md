@@ -26,7 +26,7 @@ Download the latest installer from the [Releases page](https://github.com/rkhako
 - **Windows:** run `Screen-Replay_<version>_x64-setup.exe`. The installer is not code-signed; if SmartScreen warns, click More info → Run anyway.
 - **macOS:** open `Screen-Replay_<version>_universal.dmg` and drag Screen Replay to Applications. The app is not notarized, so macOS blocks the first launch: run `xattr -cr "/Applications/Screen Replay.app"` in Terminal, then open the app. Grant the Screen Recording permission when asked and restart the app.
 
-See [Installation](docs/install.md) for other ways past the first-launch block and for macOS permissions.
+See [Installation](docs/install.md) for other ways past the first-launch block and for macOS permissions. If you have version 0.1.0, read [Upgrading from 0.1.0](docs/install.md#upgrading-from-010) first.
 
 ## Build from source
 
