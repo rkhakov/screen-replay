@@ -1,6 +1,7 @@
 //! Everything the app needs from the OS, under the same names on every
-//! platform. This is the only module of the app with OS `#[cfg]`s: Windows
-//! uses `sr-win` and Win32, macOS uses `sr-mac` and AppKit.
+//! platform. Apart from the macOS startup line in `main.rs`, this is the only
+//! module of the app with OS `#[cfg]`s: Windows uses `sr-win` and Win32, macOS
+//! uses `sr-mac` and AppKit.
 pub use imp::*;
 
 #[cfg(windows)]

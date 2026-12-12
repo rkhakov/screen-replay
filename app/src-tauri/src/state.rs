@@ -44,8 +44,9 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `%APPDATA%\Screen Replay\settings.json`. The `APPDATA` variable is read
-/// first (so a test run can point it elsewhere), then the known folder.
+/// `Screen Replay/settings.json` in `%APPDATA%` (Windows) or
+/// `~/Library/Application Support` (macOS). The `APPDATA` variable is read
+/// first on every platform, so a test run can point it elsewhere.
 pub fn settings_path() -> PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)

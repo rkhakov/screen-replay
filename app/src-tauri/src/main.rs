@@ -291,4 +291,18 @@ mod tests {
             );
         }
     }
+
+    /// Compares source text: the release constant is not compiled in debug
+    /// tests or on macOS.
+    #[test]
+    fn toast_app_id_is_the_bundle_identifier() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let id = conf["identifier"].as_str().unwrap();
+        let want = format!("pub const TOAST_APP_ID: &str = \"{id}\";");
+        assert!(
+            include_str!("platform.rs").contains(&want),
+            "expected `{want}` in platform.rs"
+        );
+    }
 }

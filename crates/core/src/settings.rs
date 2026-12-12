@@ -108,7 +108,7 @@ impl Default for Indication {
     }
 }
 
-/// Language of the app's texts; `System` follows the Windows UI language.
+/// Language of the app's texts; `System` follows the system UI language.
 /// Unknown values load as `System` (see [`lenient_enum!`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
