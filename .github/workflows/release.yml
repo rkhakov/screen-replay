@@ -3,7 +3,7 @@ name: Release
 # Builds the Windows installer and the universal macOS .dmg and publishes them
 # as a GitHub Release. Start it by pushing a version tag that matches
 # "version" in app/src-tauri/tauri.conf.json and app/src-tauri/Cargo.toml, e.g.:
-#   git tag v0.1.0 && git push origin v0.1.0
+#   git tag v0.1.1 && git push origin v0.1.1
 # Run by hand (workflow_dispatch) on a branch, it builds both installers as a
 # dry run and keeps them as workflow artifacts without publishing anything.
 on:
@@ -150,5 +150,5 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --title "Screen Replay $GITHUB_REF_NAME" \
               --generate-notes \
-              --notes "Windows: run the *-setup.exe installer. macOS (14 or later, Apple Silicon and Intel): open the .dmg and drag Screen Replay to Applications; the app is not notarized, so see \"Install\" in the README for the first launch."
+              --notes "Windows: run the *-setup.exe installer. macOS (14 or later, Apple Silicon and Intel): open the .dmg and drag Screen Replay to Applications; the app is not notarized, so see \"Install\" in the README for the first launch. Updating from 0.1.0: on Windows uninstall it first, and see https://github.com/rkhakov/screen-replay/blob/main/docs/install.md#upgrading-from-010 to keep your settings."
           fi
