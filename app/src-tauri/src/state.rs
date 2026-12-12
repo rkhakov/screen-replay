@@ -44,14 +44,15 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `%APPDATA%\ScreenRecord\settings.json`. The `APPDATA` variable is read
-/// first (so a test run can point it elsewhere), then the known folder.
+/// `Screen Replay/settings.json` in `%APPDATA%` (Windows) or
+/// `~/Library/Application Support` (macOS). The `APPDATA` variable is read
+/// first on every platform, so a test run can point it elsewhere.
 pub fn settings_path() -> PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(dirs::config_dir)
         .unwrap_or_else(|| PathBuf::from("."));
-    base.join("ScreenRecord").join("settings.json")
+    base.join("Screen Replay").join("settings.json")
 }
 
 /// Loads the settings file and makes the result usable; see [`sanitize`].

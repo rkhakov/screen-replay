@@ -1,6 +1,7 @@
 //! Everything the app needs from the OS, under the same names on every
-//! platform. This is the only module of the app with OS `#[cfg]`s: Windows
-//! uses `sr-win` and Win32, macOS uses `sr-mac` and AppKit.
+//! platform. Apart from the macOS startup line in `main.rs`, this is the only
+//! module of the app with OS `#[cfg]`s: Windows uses `sr-win` and Win32, macOS
+//! uses `sr-mac` and AppKit.
 pub use imp::*;
 
 #[cfg(windows)]
@@ -27,7 +28,7 @@ mod imp {
     /// the AppUserModelID of the Start-menu shortcut. Debug builds are not
     /// installed, so they borrow PowerShell's AppUserModelID.
     #[cfg(not(debug_assertions))]
-    pub const TOAST_APP_ID: &str = "com.screenrecord.app";
+    pub const TOAST_APP_ID: &str = "com.rkhakov.screen-replay";
     #[cfg(debug_assertions)]
     pub const TOAST_APP_ID: &str = sr_win::POWERSHELL_APP_ID;
 
@@ -71,6 +72,11 @@ mod imp {
     /// Whether the Windows UI language is Russian.
     pub fn system_language_is_russian() -> bool {
         sr_win::ui_language_is_russian()
+    }
+
+    /// The uninstaller removes the entry, so it never outlives a renamed exe.
+    pub fn autostart_is_stale(_app_name: &str) -> bool {
+        false
     }
 
     /// Windows needs no permission to record the screen.
@@ -174,6 +180,20 @@ mod imp {
     /// Whether the user's preferred language is Russian.
     pub fn system_language_is_russian() -> bool {
         sr_mac::ui_language_is_russian()
+    }
+
+    /// Whether the autostart entry starts another program than this one.
+    /// Never in debug builds: they must not take over the installed app's entry.
+    pub fn autostart_is_stale(app_name: &str) -> bool {
+        if cfg!(debug_assertions) {
+            return false;
+        }
+        let exe = std::env::current_exe().and_then(|p| p.canonicalize());
+        let (Some(home), Ok(exe)) = (dirs::home_dir(), exe) else {
+            return false;
+        };
+        let plist = home.join(format!("Library/LaunchAgents/{app_name}.plist"));
+        sr_mac::launch_agent_is_stale(&plist, &exe)
     }
 
     /// Keeps the pill out of other apps' screen recordings

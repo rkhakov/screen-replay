@@ -6,6 +6,7 @@
 //! display's scale), with the origin at the primary display's top-left.
 //! Monitor `device_name`s are display UUIDs; a `WindowId` is a
 //! `CGWindowID`.
+mod autostart;
 mod capture;
 mod display;
 mod encoder;
@@ -17,6 +18,7 @@ mod thumbnail;
 mod watcher;
 mod windows_list;
 
+pub use autostart::launch_agent_is_stale;
 pub use capture::SckCapture;
 #[doc(hidden)]
 pub use capture::{

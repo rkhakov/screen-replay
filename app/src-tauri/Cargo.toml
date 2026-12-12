@@ -1,6 +1,6 @@
 [package]
-name = "screen-record"
-version = "0.1.0"
+name = "screen-replay"
+version = "0.1.1"
 edition = "2021"
 description = "Screen Replay tray app"
 

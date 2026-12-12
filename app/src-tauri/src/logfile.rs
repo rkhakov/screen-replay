@@ -1,5 +1,5 @@
-//! Diagnostics log: `screen-record.log` next to the settings file, appended
-//! to, and moved to `screen-record.log.old` once it reaches [`MAX_LEN`].
+//! Diagnostics log: `screen-replay.log` next to the settings file, appended
+//! to, and moved to `screen-replay.log.old` once it reaches [`MAX_LEN`].
 //! Debug builds also echo every line to stderr.
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// Size at which the log is rotated.
 const MAX_LEN: u64 = 1024 * 1024;
-const FILE_NAME: &str = "screen-record.log";
+const FILE_NAME: &str = "screen-replay.log";
 
 struct LogFile {
     path: PathBuf,
