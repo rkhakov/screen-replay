@@ -232,6 +232,7 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) {
     let al = app.autolaunch();
     let result = match (enabled, al.is_enabled()) {
         (true, Ok(false)) => al.enable(),
+        (true, Ok(true)) if platform::autostart_is_stale(&app.package_info().name) => al.enable(),
         (false, Ok(true)) => al.disable(),
         (_, Ok(_)) => Ok(()),
         (_, Err(e)) => Err(e),

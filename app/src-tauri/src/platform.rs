@@ -74,6 +74,11 @@ mod imp {
         sr_win::ui_language_is_russian()
     }
 
+    /// The uninstaller removes the entry, so it never outlives a renamed exe.
+    pub fn autostart_is_stale(_app_name: &str) -> bool {
+        false
+    }
+
     /// Windows needs no permission to record the screen.
     pub fn screen_capture_allowed() -> bool {
         true
@@ -175,6 +180,20 @@ mod imp {
     /// Whether the user's preferred language is Russian.
     pub fn system_language_is_russian() -> bool {
         sr_mac::ui_language_is_russian()
+    }
+
+    /// Whether the autostart entry starts another program than this one.
+    /// Never in debug builds: they must not take over the installed app's entry.
+    pub fn autostart_is_stale(app_name: &str) -> bool {
+        if cfg!(debug_assertions) {
+            return false;
+        }
+        let exe = std::env::current_exe().and_then(|p| p.canonicalize());
+        let (Some(home), Ok(exe)) = (dirs::home_dir(), exe) else {
+            return false;
+        };
+        let plist = home.join(format!("Library/LaunchAgents/{app_name}.plist"));
+        sr_mac::launch_agent_is_stale(&plist, &exe)
     }
 
     /// Keeps the pill out of other apps' screen recordings
