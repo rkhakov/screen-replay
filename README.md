@@ -8,7 +8,7 @@ A tray screen recorder for Windows and macOS that keeps the last minute in memor
 
 </div>
 
-https://github.com/user-attachments/assets/40a2f6b3-9a82-42dc-9ffe-7a0635f3ae90
+<p align="center"><a href="promo/screen-replay-promo-desktop.mp4"><img src="docs/images/promo-cover.jpg" width="800" alt="Promo video: click to play"></a></p>
 
 ## What it is for
 
@@ -109,13 +109,13 @@ UI texts live in flat `key → text` JSON files in `locales/`, with `{name}` pla
 
 ## About the video
 
-The promo video is made by code in [`promo/`](promo), with no stock assets:
+There are two promo videos, both made by code in [`promo/`](promo) with no stock assets:
 
-- `music.swift` synthesizes the soundtrack (half-time synthwave in F♯ minor), with accents on the scene changes.
+- [`screen-replay-promo-desktop.mp4`](promo/screen-replay-promo-desktop.mp4), the one above: a desktop drawn in code where a cursor goes through the tray menu, the settings and the region picker. `promo-desktop.swift` animates it; `music-desktop.swift` synthesizes its lo-fi soundtrack in A♭ major, with soft clicks on the cursor's clicks.
+- [`screen-replay-promo-kinetic.mp4`](promo/screen-replay-promo-kinetic.mp4): kinetic typography on colour fields, with the app windows as proof. `promo-kinetic.swift` animates it; `music-kinetic.swift` synthesizes its nu-disco soundtrack in E minor.
 - `demo_canvas.swift` draws the sunset picture that stands in for screen content.
-- `promo.swift` animates real captures of the app windows (camera moves, highlights, transitions) and encodes the MP4 with AVFoundation.
 
-The commands are at the top of each file.
+The generators animate real captures of the app windows and encode the MP4 with AVFoundation. The commands are at the top of each file.
 
 ## Contributing
 
