@@ -5,3 +5,6 @@ app/src-tauri/gen/
 # Local development-process notes (superpowers specs/plans, acceptance runs)
 docs/superpowers/
 docs/acceptance.md
+
+# Promo working files: frames, audio, binaries, the compressed GitHub copy
+promo/build/
