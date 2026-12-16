@@ -1,8 +1,8 @@
 #![cfg(target_os = "macos")]
-//! Window snapshots against a real Finder window. Needs the Screen Recording
-//! permission and an awake display, so it is ignored by default.
+//! Snapshots of a real Finder window and of the displays. Need the Screen
+//! Recording permission and an awake display, so they are ignored by default.
 use sr_core::platform::{WindowId, WindowSystem};
-use sr_mac::{window_thumbnail, MacWindowSystem};
+use sr_mac::{monitor_thumbnail, window_thumbnail, MacWindowSystem};
 use std::time::{Duration, Instant};
 
 fn finder_window() -> Option<WindowId> {
@@ -49,4 +49,20 @@ fn thumbnail_of_finder_window() {
     assert!(png_width(&image) <= 320, "width {}", png_width(&image));
     let icon = t.icon_png.expect("icon");
     assert_eq!(png_width(&icon), 32);
+}
+
+#[test]
+#[ignore = "needs the Screen Recording permission and an awake display"]
+fn thumbnail_of_every_display() {
+    let monitors = MacWindowSystem.monitors();
+    assert!(!monitors.is_empty());
+    for m in monitors {
+        let image = monitor_thumbnail(&m.device_name).expect("snapshot");
+        assert!(png_width(&image) <= 320, "width {}", png_width(&image));
+    }
+}
+
+#[test]
+fn no_thumbnail_of_unknown_display() {
+    assert!(monitor_thumbnail("00000000-0000-0000-0000-000000000000").is_none());
 }

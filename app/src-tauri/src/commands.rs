@@ -495,6 +495,20 @@ pub async fn window_thumbnail(id: isize) -> Option<ThumbnailEntry> {
     })
 }
 
+/// Snapshot of monitor `device_name` as a PNG data URL, or `None` if it is
+/// not connected or the snapshot failed. Runs off the async runtime.
+#[tauri::command]
+pub async fn monitor_thumbnail(device_name: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        platform::monitor_thumbnail(&device_name).map(|png| png_data_url(&png))
+    })
+    .await
+    .unwrap_or_else(|e| {
+        log::warn!("monitor_thumbnail task failed: {e}");
+        None
+    })
+}
+
 fn png_data_url(png: &[u8]) -> String {
     format!("data:image/png;base64,{}", BASE64.encode(png))
 }

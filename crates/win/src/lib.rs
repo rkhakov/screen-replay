@@ -22,6 +22,6 @@ pub use display::{
 pub use encoder::{create_encoder, create_software_encoder, MfEncoder};
 pub use notify::{reveal_in_explorer, ToastNotifier, POWERSHELL_APP_ID};
 pub use sound::{play, Sound};
-pub use thumbnail::{window_thumbnail, WindowThumbnail};
+pub use thumbnail::{monitor_thumbnail, window_thumbnail, WindowThumbnail};
 pub use win_events::{watch_windows, WatchHandle};
 pub use windows_list::WinWindowSystem;

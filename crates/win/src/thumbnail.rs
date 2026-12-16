@@ -1,12 +1,13 @@
-//! Snapshots and icons of top-level windows for the window picker.
+//! Snapshots of top-level windows and monitors and icons of windows for the
+//! pickers.
 use sr_core::platform::WindowId;
 use std::ffi::c_void;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, SelectObject,
-    SetBrushOrgEx, SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    DIB_RGB_COLORS, HALFTONE, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, GetDC, ReleaseDC,
+    SelectObject, SetBrushOrgEx, SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER,
+    BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, HALFTONE, HBITMAP, HDC, HGDIOBJ, ROP_CODE, SRCCOPY,
 };
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -47,6 +48,48 @@ pub fn window_thumbnail(id: WindowId) -> Option<WindowThumbnail> {
         icon_png,
         minimized,
     })
+}
+
+/// Snapshot of the monitor with GDI device name `device_name`, as PNG; `None`
+/// if it is not connected or the snapshot failed.
+pub fn monitor_thumbnail(device_name: &str) -> Option<Vec<u8>> {
+    let m = crate::monitors::monitors()
+        .into_iter()
+        .find(|m| m.device_name == device_name)?;
+    let (tw, th) = fit_size(m.width, m.height, THUMB_MAX.0, THUMB_MAX.1);
+    let thumb = Canvas::new(tw as i32, th as i32)?;
+    let screen = unsafe { GetDC(None) };
+    if screen.is_invalid() {
+        return None;
+    }
+    let blitted = unsafe {
+        SetStretchBltMode(thumb.dc, HALFTONE);
+        let _ = SetBrushOrgEx(thumb.dc, 0, 0, None);
+        // CAPTUREBLT: include layered windows, as a recording does.
+        let ok = StretchBlt(
+            thumb.dc,
+            0,
+            0,
+            tw as i32,
+            th as i32,
+            Some(screen),
+            m.x,
+            m.y,
+            m.width as i32,
+            m.height as i32,
+            ROP_CODE(SRCCOPY.0 | CAPTUREBLT.0),
+        );
+        ReleaseDC(None, screen);
+        ok
+    };
+    if !blitted.as_bool() {
+        return None;
+    }
+    let pixels = thumb.pixels();
+    if is_all_black(&pixels) {
+        return None;
+    }
+    bgra_to_png(&pixels, tw, th).ok()
 }
 
 /// Largest size with the aspect of `w`×`h` inside `max_w`×`max_h`; never
