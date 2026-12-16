@@ -111,7 +111,7 @@ UI texts live in flat `key → text` JSON files in `locales/`, with `{name}` pla
 
 The promo video is made by code in [`promo/`](promo), with no stock assets:
 
-- `music.swift` synthesizes the soundtrack (120 BPM, C major), with accents on the scene changes.
+- `music.swift` synthesizes the soundtrack (half-time synthwave in F♯ minor), with accents on the scene changes.
 - `demo_canvas.swift` draws the sunset picture that stands in for screen content.
 - `promo.swift` animates real captures of the app windows (camera moves, highlights, transitions) and encodes the MP4 with AVFoundation.
 
