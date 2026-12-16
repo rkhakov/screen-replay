@@ -6,9 +6,9 @@
 
 A tray screen recorder for Windows and macOS that keeps the last minute in memory, so a clip can start before you press the button.
 
-<a href="promo/screen-replay-promo.mp4"><img src="docs/images/promo-cover.jpg" width="720" alt="Promo video: Screen Replay in 30 seconds (click to play)"></a>
-
 </div>
+
+https://github.com/user-attachments/assets/40a2f6b3-9a82-42dc-9ffe-7a0635f3ae90
 
 ## What it is for
 
