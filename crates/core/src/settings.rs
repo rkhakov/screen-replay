@@ -319,6 +319,20 @@ mod tests {
         }
     }
 
+    /// The UI mock serves this file as `get_settings`. A field renamed,
+    /// added or removed here would be dropped or added by the round trip.
+    #[test]
+    fn ui_mock_settings_match_the_struct() {
+        let json = include_str!("../../../app/ui-mock/settings.json");
+        let file: serde_json::Value = serde_json::from_str(json).unwrap();
+        let parsed: Settings = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            serde_json::to_value(&parsed).unwrap(),
+            file,
+            "update app/ui-mock/settings.json to the Settings fields"
+        );
+    }
+
     #[test]
     fn defaults_match_spec() {
         let s = Settings::default();

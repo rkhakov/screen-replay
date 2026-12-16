@@ -1,0 +1,65 @@
+{
+  "pre_roll_secs": 60,
+  "post_roll_secs": 30,
+  "fps": 30,
+  "capture_cursor": true,
+  "output_dir": "/Users/me/Movies/Screen Replay",
+  "hotkeys": {
+    "start": "Cmd+Shift+F9",
+    "stop": "Cmd+Shift+F10",
+    "next_preset": "Cmd+Shift+F11"
+  },
+  "autostart": false,
+  "presets": [
+    {
+      "id": "6f1c1a52-1d7e-4c47-9a8e-1f6f1a0d0001",
+      "name": "Browser",
+      "target": { "Window": { "exe_name": "Safari", "title_contains": "GitHub" } }
+    },
+    {
+      "id": "6f1c1a52-1d7e-4c47-9a8e-1f6f1a0d0002",
+      "name": "Monitor 2",
+      "target": {
+        "Monitor": {
+          "device_name": "BBBB2222-0000-0000-0000-000000000002",
+          "width": 3840,
+          "height": 2160
+        }
+      }
+    },
+    {
+      "id": "6f1c1a52-1d7e-4c47-9a8e-1f6f1a0d0003",
+      "name": "Region 1",
+      "target": {
+        "Region": {
+          "device_name": "AAAA1111-0000-0000-0000-000000000001",
+          "monitor_width": 3024,
+          "monitor_height": 1964,
+          "rect": { "x": 100, "y": 80, "w": 1280, "h": 720 }
+        }
+      }
+    },
+    {
+      "id": "6f1c1a52-1d7e-4c47-9a8e-1f6f1a0d0004",
+      "name": "Old monitor",
+      "target": {
+        "Monitor": {
+          "device_name": "DDDD4444-0000-0000-0000-000000000004",
+          "width": 1920,
+          "height": 1080
+        }
+      }
+    }
+  ],
+  "active_preset": "6f1c1a52-1d7e-4c47-9a8e-1f6f1a0d0001",
+  "indication": {
+    "overlay": true,
+    "overlay_corner": "top_right",
+    "notify_start": true,
+    "notify_stop": true,
+    "notify_saved": true,
+    "sounds": false
+  },
+  "theme": "system",
+  "language": "system"
+}

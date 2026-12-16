@@ -19,7 +19,22 @@ Please also keep `cargo fmt --all` and `cargo clippy --workspace --all-targets` 
 | `crates/mac` | `sr-mac`: the macOS implementations with the same public surface as `sr-win` (ScreenCaptureKit capture, VideoToolbox H.264 encoder, window and display enumeration, notifications, sounds, window thumbnails). |
 | `app/src-tauri` | The Tauri 2 application: tray, hotkeys, commands, window management. |
 | `app/ui` | The user interface: plain HTML, CSS and JavaScript with no bundler and no external assets. |
+| `app/ui-mock` | A stand-in for the Rust side, to run the settings page in a browser (see below). Not part of the app. |
 | `locales` | UI strings: `en.json` (the source of truth) and `ru.json`. |
+
+## The settings page in a browser
+
+`app/ui-mock` runs the real settings page from `app/ui` in a browser, without the app. `mock.js` stands in for `window.__TAURI__`: it answers every command the page invokes with sample data (presets from `settings.json`, three monitors, four windows, fake snapshots) and delivers the events. Use it to check layout and behaviour without taking over the screen. It runs no Rust and no OS code, so check captures, permissions and real windows in the app.
+
+Serve the repository root and open the page:
+
+```bash
+python3 -m http.server 8765 --bind 127.0.0.1
+```
+
+Then open <http://127.0.0.1:8765/app/ui-mock/>. URL parameters: `lang=en|ru` is the language for the "System" setting, and `os=windows|macos` picks the texts (`macos`, the default, uses the `<key>@macos` overrides).
+
+In the browser console, `mock.setRecording(true)` locks the page as a recording does, `mock.emit(name, payload)` sends any event, and `mock.calls` lists the commands invoked so far. A command the mock does not know fails with `mock: no command …`: add it to `commands` in `mock.js` when the page starts using a new one. The test `ui_mock_settings_match_the_struct` in `crates/core/src/settings.rs` fails when `settings.json` no longer matches the `Settings` fields.
 
 ## Adding a language
 
