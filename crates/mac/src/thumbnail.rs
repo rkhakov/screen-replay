@@ -1,10 +1,10 @@
-//! Snapshots and icons of windows for the window picker.
+//! Snapshots of windows and displays and icons of windows for the pickers.
 //!
 //! The snapshot comes from ScreenCaptureKit (`SCScreenshotManager`), which
 //! needs the Screen Recording permission; the icon is the owning app's
 //! `NSRunningApplication.icon`. Nothing here needs the main thread.
-use crate::capture::{make_filter, FilterSpec};
-use crate::windows_list::{window_bounds, window_pid, MacWindowSystem};
+use crate::capture::{build_filter_spec, make_filter, snapshot_of};
+use crate::windows_list::{window_pid, MacWindowSystem};
 use objc2::rc::autoreleasepool;
 use objc2::AnyThread;
 use objc2_app_kit::{
@@ -15,7 +15,7 @@ use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize};
 use screencapturekit::screenshot_manager::{CGImageExt, SCScreenshotManager};
 use screencapturekit::shareable_content::SCShareableContent;
 use screencapturekit::stream::configuration::SCStreamConfiguration;
-use sr_core::platform::{WindowId, WindowSystem};
+use sr_core::platform::{CaptureTarget, WindowId, WindowSystem};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -45,11 +45,24 @@ pub fn window_thumbnail(id: WindowId) -> Option<WindowThumbnail> {
     }
     let minimized = MacWindowSystem.is_minimized(id);
     let icon_png = window_pid(id).and_then(app_icon_png);
-    let image_png = if minimized { None } else { snapshot(id) };
+    let image_png = if minimized {
+        None
+    } else {
+        snapshot(CaptureTarget::Window(id))
+    };
     Some(WindowThumbnail {
         image_png,
         icon_png,
         minimized,
+    })
+}
+
+/// Snapshot of display `device_name` (a UUID), without this app's windows,
+/// as PNG; `None` if it is not connected or the snapshot failed. Blocks for
+/// up to 2 s.
+pub fn monitor_thumbnail(device_name: &str) -> Option<Vec<u8>> {
+    snapshot(CaptureTarget::Monitor {
+        device_name: device_name.to_owned(),
     })
 }
 
@@ -68,33 +81,27 @@ fn fit_size(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
     (fw.max(1) as u32, fh.max(1) as u32)
 }
 
-/// The window's contents fitted into [`THUMB_MAX`], as PNG. ScreenCaptureKit
-/// runs on a helper thread so that a stuck capture costs at most
-/// [`SNAPSHOT_TIMEOUT`]; a late result is dropped with the thread.
-fn snapshot(id: WindowId) -> Option<Vec<u8>> {
-    let window_id = u32::try_from(id.0).ok()?;
-    let bounds = window_bounds(id)?;
-    let (width, height) = fit_size(
-        bounds.size.width.round() as u32,
-        bounds.size.height.round() as u32,
-        THUMB_MAX.0,
-        THUMB_MAX.1,
-    );
+/// What `target` shows (for a display, without this app's windows) fitted
+/// into [`THUMB_MAX`], as PNG; `None` on failure or an all-black result.
+/// ScreenCaptureKit runs on a helper thread so that a stuck capture costs at
+/// most [`SNAPSHOT_TIMEOUT`]; a late result is dropped with the thread.
+fn snapshot(target: CaptureTarget) -> Option<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
+    let thread_target = target.clone();
     std::thread::Builder::new()
         .name("sr-mac-thumbnail".into())
         .spawn(move || {
-            let _ = tx.send(capture_rgba(window_id, width, height));
+            let _ = tx.send(capture_rgba(&thread_target));
         })
         .ok()?;
     let (rgba, w, h) = match rx.recv_timeout(SNAPSHOT_TIMEOUT) {
         Ok(Ok(image)) => image,
         Ok(Err(e)) => {
-            log::debug!("window {window_id} snapshot failed: {e}");
+            log::debug!("{target:?} snapshot failed: {e}");
             return None;
         }
         Err(_) => {
-            log::debug!("window {window_id} snapshot timed out");
+            log::debug!("{target:?} snapshot timed out");
             return None;
         }
     };
@@ -102,20 +109,18 @@ fn snapshot(id: WindowId) -> Option<Vec<u8>> {
         return None;
     }
     rgba_to_png(&unpremultiply(rgba), w, h)
-        .inspect_err(|e| log::debug!("window {window_id} snapshot PNG: {e}"))
+        .inspect_err(|e| log::debug!("{target:?} snapshot PNG: {e}"))
         .ok()
 }
 
-/// One screenshot of window `window_id` at `width`×`height`: premultiplied
-/// RGBA pixels and their size.
-fn capture_rgba(window_id: u32, width: u32, height: u32) -> anyhow::Result<(Vec<u8>, u32, u32)> {
+/// One screenshot of `target` fitted into [`THUMB_MAX`]: premultiplied RGBA
+/// pixels and their size.
+fn capture_rgba(target: &CaptureTarget) -> anyhow::Result<(Vec<u8>, u32, u32)> {
     let content = SCShareableContent::get().map_err(|e| anyhow::anyhow!("shareable: {e}"))?;
-    let spec = FilterSpec::Window {
-        window_id,
-        width,
-        height,
-    };
+    let own_pid = std::process::id() as i32;
+    let spec = build_filter_spec(target, own_pid, &snapshot_of(&content))?;
     let (filter, width, height) = make_filter(&spec, &content)?;
+    let (width, height) = fit_size(width, height, THUMB_MAX.0, THUMB_MAX.1);
     let config = SCStreamConfiguration::new()
         .with_width(width)
         .with_height(height)

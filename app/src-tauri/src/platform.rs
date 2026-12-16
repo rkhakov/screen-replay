@@ -17,8 +17,8 @@ mod imp {
     };
 
     pub use sr_win::{
-        create_encoder, device_of_window, play, primary_work_area, scale_of_device,
-        window_thumbnail, work_area_of_device, Sound, WatchHandle,
+        create_encoder, device_of_window, monitor_thumbnail, play, primary_work_area,
+        scale_of_device, window_thumbnail, work_area_of_device, Sound, WatchHandle,
     };
 
     pub type WindowSystemImpl = sr_win::WinWindowSystem;
@@ -151,8 +151,9 @@ mod imp {
     use tauri::{LogicalPosition, LogicalSize, WebviewWindow};
 
     pub use sr_mac::{
-        create_encoder, device_of_window, open_folder, play, primary_work_area, reveal_file,
-        scale_of_device, watch_windows, window_thumbnail, work_area_of_device, Sound, WatchHandle,
+        create_encoder, device_of_window, monitor_thumbnail, open_folder, play, primary_work_area,
+        reveal_file, scale_of_device, watch_windows, window_thumbnail, work_area_of_device, Sound,
+        WatchHandle,
     };
     pub use sr_mac::{open_privacy_settings, request_screen_capture, screen_capture_allowed};
 

@@ -143,6 +143,7 @@ const Editor = (() => {
     preset: null,   // preset being edited, or null for a new one
     exe: '',
     chosenId: null, // id of the window card picked in this editor
+    device: null,   // device name of the chosen monitor (monitor and region)
     rect: null,
     autoName: true, // the name follows the selection until typed in
   };
@@ -180,7 +181,9 @@ const Editor = (() => {
       updateCount();
     } else {
       const old = preset ? (preset.target.Monitor || preset.target.Region) : null;
-      fillMonitorSelect(old ? old.device_name : null);
+      state.device = old ? old.device_name : app.monitors[0]?.device_name ?? null;
+      renderMonitorList();
+      loadMonitorShots();
       if (kind === 'region') {
         const r = preset ? preset.target.Region : null;
         state.rect = r ? { ...r.rect } : null;
@@ -225,38 +228,74 @@ const Editor = (() => {
       for (const n of $('ed-window-list').querySelectorAll('.note')) n.textContent = t('ui.ed.minimized');
       updateCount();
     } else {
-      const sel = $('ed-monitor');
-      const value = sel.value;
-      fillMonitorSelect(value || null);
+      renderMonitorList();
       if (state.kind === 'region') renderRect();
       suggestName(); // only while the name was not typed in
     }
   }
 
-  function fillMonitorSelect(deviceName) {
-    const sel = $('ed-monitor');
-    sel.textContent = '';
+  // Monitor cards in the order of their "Monitor N" names, then a card for
+  // the preset's monitor when it is not connected.
+  function renderMonitorList() {
+    const list = $('ed-monitor-list');
+    list.textContent = '';
+    const add = (device, name, detail) => {
+      const li = card(list, 'monitor', device === state.device, () => chooseMonitor(device));
+      li.dataset.device = device;
+      li.title = detail ? `${name} — ${detail}` : name;
+      li.querySelector('.cap').append(el('span', 'exe', name), el('span', 'title', detail));
+      const shot = monitorShots.get(device);
+      if (shot) li.querySelector('.thumb').replaceChildren(img(shot, 'shot'));
+      list.append(li);
+    };
     app.monitors.forEach((m, i) => {
-      const o = el('option', '', monitorLabel(m, i));
-      o.value = m.device_name;
-      sel.append(o);
+      add(m.device_name, t('ui.monitor_n', { n: i + 1 }), `${m.width}×${m.height} · ${m.label}`);
     });
-    if (deviceName && !app.monitors.some((m) => m.device_name === deviceName)) {
-      const o = el('option', '', t('ui.ed.not_connected', { device: shortDevice(deviceName) }));
-      o.value = deviceName;
-      sel.append(o);
+    const d = state.device;
+    if (d && !app.monitors.some((m) => m.device_name === d)) {
+      add(d, t('ui.ed.not_connected', { device: shortDevice(d) }), '');
     }
-    if (deviceName) sel.value = deviceName;
+  }
+
+  // Snapshot data URLs by device name, while the editor is open. Results of
+  // an older load (the editor closed or reopened) are dropped.
+  const monitorShots = new Map();
+  let monitorGen = 0;
+
+  function loadMonitorShots() {
+    const gen = ++monitorGen;
+    monitorShots.clear();
+    for (const m of app.monitors) {
+      invoke('monitor_thumbnail', { deviceName: m.device_name })
+        .catch((err) => {
+          console.warn(err);
+          return null; // keep the placeholder; the card stays selectable
+        })
+        .then((shot) => {
+          if (gen !== monitorGen || !shot) return;
+          monitorShots.set(m.device_name, shot);
+          const li = [...$('ed-monitor-list').children].find((c) => c.dataset.device === m.device_name);
+          if (li) li.querySelector('.thumb').replaceChildren(img(shot, 'shot'));
+        });
+    }
+  }
+
+  function chooseMonitor(device) {
+    if (device === state.device) return;
+    state.device = device;
+    state.rect = null; // a rectangle belongs to its monitor
+    if (state.kind === 'region') renderRect();
+    suggestName();
   }
 
   function selectedMonitor() {
-    return app.monitors.find((m) => m.device_name === $('ed-monitor').value) || null;
+    return app.monitors.find((m) => m.device_name === state.device) || null;
   }
 
   function suggestName() {
     if (!state.autoName) return;
     if (state.kind === 'window') return; // set when a window is chosen
-    const i = app.monitors.findIndex((m) => m.device_name === $('ed-monitor').value);
+    const i = app.monitors.findIndex((m) => m.device_name === state.device);
     const [named, plain] = state.kind === 'monitor'
       ? ['ui.monitor_n', 'ui.kind.monitor']
       : ['ui.region_n', 'ui.kind.region'];
@@ -331,22 +370,25 @@ const Editor = (() => {
     return found.length === 1 ? found[0].id : null;
   }
 
-  function dropWindowList() {
+  function dropLists() {
     listGen++;
     shotQueue = [];
-    $('ed-window-list').textContent = ''; // snapshots live only while shown
+    monitorGen++;
+    monitorShots.clear();
+    // Snapshots live only while shown.
+    $('ed-window-list').textContent = '';
+    $('ed-monitor-list').textContent = '';
   }
 
-  function windowCard(w, list, selected) {
+  // A selectable card of `list` with a placeholder `iconName` snapshot and
+  // an empty caption; `onChoose` runs after the card is marked selected.
+  function card(list, iconName, selected, onChoose) {
     const li = el('li', 'win-card');
     li.tabIndex = 0;
     li.setAttribute('role', 'option');
-    li.title = `${w.exe_name} — ${w.title}`;
     const thumb = el('div', 'thumb');
-    thumb.append(icon('window', 'ph'));
-    const cap = el('div', 'cap');
-    cap.append(icon('window', 'app-ic'), el('span', 'exe', w.exe_name), el('span', 'title', w.title));
-    li.append(thumb, cap);
+    thumb.append(icon(iconName, 'ph'));
+    li.append(thumb, el('div', 'cap'));
     li.classList.toggle('selected', selected);
     li.setAttribute('aria-selected', String(selected));
     const choose = () => {
@@ -356,12 +398,7 @@ const Editor = (() => {
       });
       li.classList.add('selected');
       li.setAttribute('aria-selected', 'true');
-      state.chosenId = w.id;
-      state.exe = w.exe_name;
-      $('ed-exe').value = w.exe_name;
-      $('ed-title-part').value = w.suggested_title;
-      if (state.autoName) $('ed-name').value = w.suggested_title || w.exe_name;
-      updateCount();
+      onChoose();
     };
     li.addEventListener('click', choose);
     li.addEventListener('keydown', (e) => {
@@ -370,6 +407,20 @@ const Editor = (() => {
         choose();
       }
     });
+    return li;
+  }
+
+  function windowCard(w, list, selected) {
+    const li = card(list, 'window', selected, () => {
+      state.chosenId = w.id;
+      state.exe = w.exe_name;
+      $('ed-exe').value = w.exe_name;
+      $('ed-title-part').value = w.suggested_title;
+      if (state.autoName) $('ed-name').value = w.suggested_title || w.exe_name;
+      updateCount();
+    });
+    li.title = `${w.exe_name} — ${w.title}`;
+    li.querySelector('.cap').append(icon('window', 'app-ic'), el('span', 'exe', w.exe_name), el('span', 'title', w.title));
     return li;
   }
 
@@ -500,14 +551,9 @@ const Editor = (() => {
     $('ed-refresh').addEventListener('click', loadWindowList);
     $('ed-title-part').addEventListener('input', updateCount);
     $('ed-name').addEventListener('input', () => { state.autoName = false; });
-    $('ed-monitor').addEventListener('change', () => {
-      state.rect = null; // a rectangle belongs to its monitor
-      if (state.kind === 'region') renderRect();
-      suggestName();
-    });
     $('ed-pick-region').addEventListener('click', pickRegion);
     $('ed-cancel').addEventListener('click', close);
-    $('editor').addEventListener('close', dropWindowList);
+    $('editor').addEventListener('close', dropLists);
     $('editor-form').addEventListener('submit', submit);
   }
 

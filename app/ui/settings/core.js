@@ -65,10 +65,6 @@ function deviceLabel(name) {
   return m ? m.label : shortDevice(name);
 }
 
-function monitorLabel(m, i) {
-  return `${t('ui.monitor_n', { n: i + 1 })} — ${m.label} ${m.width}×${m.height}`;
-}
-
 /** "1280×720 at (0, 0)" */
 function rectLabel(r) {
   return t('ui.rect', { w: r.w, h: r.h, x: r.x, y: r.y });

@@ -33,6 +33,6 @@ pub use notify::MacNotifier;
 pub use permission::{request_screen_capture, screen_capture_allowed};
 pub use shell::{open_folder, open_privacy_settings, reveal_file};
 pub use sound::{play, Sound};
-pub use thumbnail::{window_thumbnail, WindowThumbnail};
+pub use thumbnail::{monitor_thumbnail, window_thumbnail, WindowThumbnail};
 pub use watcher::{watch_windows, WatchHandle};
 pub use windows_list::{window_pid, MacWindowSystem};

@@ -735,6 +735,11 @@ select option { background: var(--card); color: var(--fg); }
 .win-card.selected .exe { color: var(--accent); }
 .win-card .title { flex: 1; min-width: 0; color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .window-grid .none { grid-column: 1 / -1; padding: 6px 8px; color: var(--fg2); }
+/* Monitors are few: the grid takes the height of its cards. */
+.monitor-grid { height: auto; max-height: clamp(220px, calc(100vh - 440px), 440px); }
+/* Two lines: "Monitor N", then the size and the display name. */
+.monitor-grid .cap { flex-direction: column; align-items: stretch; gap: 0; }
+.monitor-grid .exe { max-width: none; overflow: hidden; text-overflow: ellipsis; }
 @keyframes fade { from { opacity: 0; } }
 
 .region-box {

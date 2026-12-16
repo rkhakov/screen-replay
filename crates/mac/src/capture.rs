@@ -429,7 +429,7 @@ fn denied_or(what: &str, e: SCError) -> anyhow::Error {
     }
 }
 
-fn snapshot_of(content: &SCShareableContent) -> ShareableSnapshot {
+pub(crate) fn snapshot_of(content: &SCShareableContent) -> ShareableSnapshot {
     let displays = content
         .displays()
         .iter()

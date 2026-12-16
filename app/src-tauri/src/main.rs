@@ -63,6 +63,7 @@ fn main() {
             commands::window_thumbnail,
             commands::count_matches,
             commands::list_monitors,
+            commands::monitor_thumbnail,
             commands::memory_estimate,
             commands::pick_folder,
             commands::pick_region,
