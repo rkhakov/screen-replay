@@ -100,7 +100,7 @@ See [Build from source](docs/building.md) for signing on macOS, so the Screen Re
 | `app/ui` | The settings window, the REC pill and the region picker: plain HTML, CSS and JavaScript, no bundler. |
 | `app/ui-mock` | A stand-in for the Rust side, to open the settings page in a browser. |
 | `locales` | UI texts: `en.json` and `ru.json`. |
-| `promo` | The generators of the promo video and the video itself. |
+| `promo` | The two promo videos and the code that generates them. |
 | `docs` | Usage, installation, building, development and release notes. |
 
 ## Translations
@@ -123,4 +123,4 @@ Contributions are welcome. Open an issue to discuss larger changes first. Before
 
 ## License
 
-License: TBD
+[MIT](LICENSE)

@@ -43,3 +43,9 @@ Version 0.1.0 used the old name `ScreenRecord` for its folders and app identifie
 4. Install the new version. On macOS, grant the Screen Recording permission again, restart the app, and allow notifications again if you want toasts. If the Screen Recording list shows two Screen Replay entries, remove the old one with the − button.
 
 Your clips stay where they are. If you copied the settings, new clips keep going to the folder set there.
+
+## Uninstall
+
+**Windows.** Uninstall Screen Replay in Settings → Apps.
+
+**macOS.** Quit the app, then run `scripts/uninstall-macos.sh` from a copy of this repository. It moves the app, its settings and its caches to the Trash and resets the Screen Recording permission. Your clips stay unless you add `--clips`; `--dry-run` only lists what would be removed.
